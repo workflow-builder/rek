@@ -1967,7 +1967,7 @@ class ReconTool:
         """Start the REK REST API server."""
         try:
             from rek_api import start_api_server
-            host = input(colored("[?] Host (default: 0.0.0.0): ", "yellow")).strip() or "0.0.0.0"
+            host = input(colored("[?] Host (default: 127.0.0.1): ", "yellow")).strip() or "127.0.0.1"
             port_str = input(colored("[?] Port (default: 8080): ", "yellow")).strip() or "8080"
             try:
                 port = int(port_str)
@@ -2044,7 +2044,7 @@ class ReconTool:
                     monitor.start(domains)
             elif task == "start_api":
                 from rek_api import start_api_server
-                start_api_server(host='0.0.0.0', port=getattr(self.args, 'api_port', 8080))
+                start_api_server(host='127.0.0.1', port=getattr(self.args, 'api_port', 8080))
             return
 
         while True:
