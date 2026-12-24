@@ -59,3 +59,5 @@ The standalone workspace, desktop interface, report integrity checks, local-only
 The saved assistant settings now allow only nonsecret fields. Previously stored API credentials are ignored; resave settings to rewrite the configuration without those old fields. Rotate credentials if they may have been exposed. Provision any credential through a protected process environment; do not persist it in the workspace or settings JSON. The workspace's optional editorial helper does not use the legacy remote assistant or read its credentials.
 
 Credential tests: `python3 -m unittest -v test_research_config`.
+
+The dashboard’s **Defensive references** button and `python3 research_references.py scope` provide a curated offline link index. It does not fetch pages or feed instructions to agents. Check the linked official policies when beginning a new authorized assessment.
