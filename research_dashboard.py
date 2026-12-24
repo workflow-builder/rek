@@ -7,6 +7,7 @@ from tkinter import ttk, filedialog, simpledialog, messagebox
 
 from research_workspace import Workspace
 from research_review import review_workspace
+from research_references import local_references
 
 class Dashboard:
     def __init__(self, root, workspace=None):
@@ -42,6 +43,7 @@ class Dashboard:
         ttk.Button(left, text="Record human review", command=self.review).pack(fill="x", pady=3)
         ttk.Button(right, text="Check report quality", command=self.quality).pack(anchor="w", pady=2)
         ttk.Button(right, text="View audit history", command=self.audit).pack(anchor="w", pady=2)
+        ttk.Button(right, text="Defensive references", command=lambda: self.show(local_references())).pack(anchor="w", pady=2)
         ttk.Button(right, text="Preview reviewed export", command=self.export).pack(anchor="w", pady=2)
         self.preview = tk.Text(right, wrap="word", state="disabled")
         self.preview.pack(fill="both", expand=True, pady=5)
