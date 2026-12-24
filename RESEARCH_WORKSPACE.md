@@ -53,3 +53,9 @@ The benchmark uses only invented documentation records; report timing is a basel
 ## Implementation status and limits
 
 The standalone workspace, desktop interface, report integrity checks, local-only editorial adapter, synthetic benchmark, and API/scope restrictions constitute the current review branch. The desktop display and live local model require platform-specific validation. Existing full REK tool and playbook regression tests are separate and must be completed before merging. No new target discovery, autonomous testing, exploit execution, adaptive offensive workflows, or external disclosure automation is supplied. Go/Rust and a separate web-service rewrite are deferred pending evidence of a bottleneck.
+
+## Existing LLM configuration migration
+
+The saved assistant settings now allow only nonsecret fields. Previously stored API credentials are ignored; resave settings to rewrite the configuration without those old fields. Rotate credentials if they may have been exposed. Provision any credential through a protected process environment; do not persist it in the workspace or settings JSON. The workspace's optional editorial helper does not use the legacy remote assistant or read its credentials.
+
+Credential tests: `python3 -m unittest -v test_research_config`.
