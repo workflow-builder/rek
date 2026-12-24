@@ -9,12 +9,15 @@ import json
 import time
 import uuid
 import threading
+import hmac
+import ipaddress
+from urllib.parse import urlsplit
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 
 try:
     from fastapi import FastAPI, BackgroundTasks, HTTPException, Query
-    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.responses import JSONResponse
     from pydantic import BaseModel
     FASTAPI_AVAILABLE = True
 except ImportError:
@@ -58,13 +61,23 @@ if FASTAPI_AVAILABLE:
         version="1.0.0",
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    @app.middleware("http")
+    async def require_local_auth(request, call_next):
+        """Reject network clients, untrusted Host headers, and missing credentials."""
+        try:
+            local_peer = request.client is not None and ipaddress.ip_address(request.client.host).is_loopback
+            host = urlsplit("//" + request.headers.get("host", "")).hostname
+        except ValueError:
+            local_peer, host = False, None
+        if not local_peer or host not in {"127.0.0.1", "localhost", "::1"}:
+            return JSONResponse({"detail": "Local access only"}, status_code=403)
+        if request.headers.get("origin") or request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"detail": "Browser-origin requests are disabled"}, status_code=403)
+        secret = os.getenv("REK_LOCAL_API_TOKEN", "")
+        auth = request.headers.get("authorization", "")
+        if len(secret) < 32 or not hmac.compare_digest(auth.encode(), ("Bearer " + secret).encode()):
+            return JSONResponse({"detail": "Authentication required"}, status_code=401)
+        return await call_next(request)
 
     @app.on_event("startup")
     async def startup_event():
@@ -412,8 +425,12 @@ if FASTAPI_AVAILABLE:
         return {"stopped": stopped}
 
 
-def start_api_server(host: str = '0.0.0.0', port: int = 8080):
-    """Start the REK API server."""
+def start_api_server(host: str = '127.0.0.1', port: int = 8080):
+    """Start only the authenticated local REK API server."""
+    if host not in {"127.0.0.1","::1"}:
+        raise ValueError("REK API requires a loopback bind address")
+    if len(os.getenv("REK_LOCAL_API_TOKEN", "")) < 32:
+        raise ValueError("REK_LOCAL_API_TOKEN must be configured with at least 32 characters")
     if not FASTAPI_AVAILABLE:
         print("[!] FastAPI not available. Install with: pip install fastapi uvicorn")
         return
@@ -423,7 +440,7 @@ def start_api_server(host: str = '0.0.0.0', port: int = 8080):
         print(f"[+] Starting REK API server on http://{host}:{port}")
         print(f"    Docs: http://{host}:{port}/docs")
         print(f"    OpenAPI: http://{host}:{port}/openapi.json")
-        uvicorn.run(app, host=host, port=port, log_level="warning")
+        uvicorn.run(app, host=host, port=port, log_level="warning", proxy_headers=False)
     except ImportError:
         print("[!] uvicorn not installed. Run: pip install uvicorn")
 
