@@ -17,7 +17,7 @@ REK now includes an LLM assistant for recon guidance without removing existing w
 
 - **Local mode** (default): uses an Ollama-compatible endpoint (`/api/generate`)
 - **Remote mode**: uses an OpenAI-compatible Chat Completions endpoint (`/chat/completions`)
-- **Config storage**: optional saved config at `~/.rek_llm_config.json` (chmod `600`)
+- **Config storage**: nonsecret settings only at `~/.rek_llm_config.json`. API credentials are not persisted; use a protected environment.
 
 ### CLI Examples
 
@@ -34,7 +34,7 @@ python3 rek.py --llm-prompt "Prioritize my findings" --llm-provider remote --llm
 Run `python3 rek.py` and select **REK LLM Assistant** from the main menu to:
 1. Ask with local model
 2. Ask with remote API
-3. Save/update default provider/model/URLs/API key
+3. Save/update default provider/model/URLs (not credentials)
 
 ## 🚀 Automated Playbook System
 
@@ -108,23 +108,9 @@ python ./playbook/install-script.py
 ```
 
 
-## 🖥️ Web UI (Control Center)
+## 🖥️ Local Research Workspace
 
-REK now includes a lightweight built-in Python web UI to simplify navigation, monitor live run logs, and inspect generated results without digging through folders manually.
-
-### Features
-- Start recon playbooks (`v1`, `v2`, `standard`) from a browser form.
-- Track scan status (`queued`, `running`, `completed`, `failed`) with persisted job history in `ui_runs/jobs.json`.
-- Monitor logs with auto-refresh on a dedicated log page.
-- Browse result files under `results/` directly from the UI.
-- View an architecture-at-a-glance panel summarizing REK pipeline phases for faster navigation.
-
-### Run the UI
-```bash
-pip install -r requirements.txt
-python3 ui_app.py
-```
-Then open: `http://localhost:5000`
+The standalone [research workspace](RESEARCH_WORKSPACE.md) provides a private evidence notebook, manual review, local report previews, and a desktop dashboard. It does not run scans or send reports. See the guide for setup, validation and the limitations of the new review interface.
 
 ## 📋 Playbook Architecture Wireframe
 
