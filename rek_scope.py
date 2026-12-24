@@ -165,9 +165,9 @@ class ScopeManager:
 
     def is_in_scope(self, target: str) -> bool:
         """Check if a target is in scope."""
-        # If no scope defined, everything is in scope
-        if not self.in_scope and not self.out_of_scope:
-            return True
+        # An explicit positive allowlist is required; absent or invalid scope denies.
+        if not self._compiled_in and not self._in_cidrs:
+            return False
 
         # Check out-of-scope first
         if self._compiled_out or self._out_cidrs:
@@ -178,8 +178,7 @@ class ScopeManager:
         if self._compiled_in or self._in_cidrs:
             return self._match_domain(target, self._compiled_in, self._in_cidrs)
 
-        # No in-scope defined but out-of-scope defined: everything not excluded is in scope
-        return True
+        return False
 
     def filter(self, targets: List[str]) -> List[str]:
         """Filter a list of targets to only include in-scope ones."""
