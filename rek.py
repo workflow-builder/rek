@@ -389,27 +389,12 @@ class LLMAssistant:
         self.config_path = os.path.expanduser("~/.rek_llm_config.json")
 
     def _load_config(self) -> Dict:
-        if not os.path.exists(self.config_path):
-            return {}
-        try:
-            with open(self.config_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                return data if isinstance(data, dict) else {}
-        except Exception as e:
-            if not self.silent:
-                logger.warning(colored(f"Could not read LLM config: {e}", "yellow"))
-            return {}
+        from research_config import load_settings
+        return load_settings(self.config_path)
 
     def _save_config(self, config: Dict) -> None:
-        try:
-            with open(self.config_path, 'w', encoding='utf-8') as f:
-                json.dump(config, f, indent=2)
-            os.chmod(self.config_path, 0o600)
-            if not self.silent:
-                logger.info(colored(f"Saved LLM config to {self.config_path}", "green"))
-        except Exception as e:
-            if not self.silent:
-                logger.error(colored(f"Failed to save LLM config: {e}", "red"))
+        from research_config import save_settings
+        save_settings(self.config_path, config)
 
     def update_config(self, provider: str = None, model: str = None, local_url: str = None, remote_url: str = None, api_key: str = None):
         config = self._load_config()
@@ -422,7 +407,7 @@ class LLMAssistant:
         if remote_url:
             config['remote_url'] = remote_url
         if api_key:
-            config['api_key'] = api_key
+            raise ValueError("API keys are not saved; provide them through a protected environment.")
         self._save_config(config)
 
     def _call_ollama(self, prompt: str, model: str, base_url: str) -> str:
@@ -462,14 +447,14 @@ class LLMAssistant:
         model = model or config.get('model') or ('llama3.1' if provider == 'local' else 'gpt-4o-mini')
         local_url = local_url or config.get('local_url') or 'http://127.0.0.1:11434'
         remote_url = remote_url or config.get('remote_url') or 'https://api.openai.com/v1'
-        api_key = api_key or config.get('api_key') or os.getenv('OPENAI_API_KEY')
+        api_key = api_key or os.getenv('OPENAI_API_KEY')
 
         if provider == 'local':
             return self._call_ollama(prompt, model, local_url)
 
         if provider == 'remote':
             if not api_key:
-                raise ValueError("Remote provider selected but no API key was provided. Use --llm-api-key or configure it in menu option 7.")
+                raise ValueError("Remote provider selected but no API key was provided. Configure OPENAI_API_KEY in a protected environment.")
             return self._call_openai_compatible(prompt, model, remote_url, api_key)
 
         raise ValueError("Unsupported provider. Use 'local' or 'remote'.")
@@ -1792,7 +1777,7 @@ class ReconTool:
             remote_url = input(colored("Remote URL (optional, e.g., https://api.openai.com/v1): ", "yellow")).strip() or None
             api_key = None
             if provider == 'remote':
-                api_key = input(colored("API key (optional if saved/env): ", "yellow")).strip() or None
+                api_key = input(colored("API key (optional if environment is configured): ", "yellow")).strip() or None
             try:
                 response = self.llm_assistant.ask(prompt, provider, model, local_url, remote_url, api_key)
                 print(colored("\nLLM Response:\n", "cyan", attrs=["bold"]))
@@ -1804,8 +1789,7 @@ class ReconTool:
             model = input(colored("Default model (optional): ", "yellow")).strip() or None
             local_url = input(colored("Default local URL (optional): ", "yellow")).strip() or None
             remote_url = input(colored("Default remote URL (optional): ", "yellow")).strip() or None
-            api_key = input(colored("Default remote API key (optional): ", "yellow")).strip() or None
-            self.llm_assistant.update_config(provider, model, local_url, remote_url, api_key)
+            self.llm_assistant.update_config(provider, model, local_url, remote_url)
             print(colored("LLM configuration updated.", "green"))
         elif choice == '4':
             return
