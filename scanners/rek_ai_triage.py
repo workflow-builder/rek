@@ -814,8 +814,8 @@ if __name__ == "__main__":
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python3 rek_ai_triage.py --result-dir results/example.com --output results/example.com/triage-report.json
-  python3 rek_ai_triage.py --result-dir results/example.com --output triage.json --silent
+  python3 scanners/rek_ai_triage.py --result-dir results/example.com --output results/example.com/triage-report.json
+  python3 scanners/rek_ai_triage.py --result-dir results/example.com --output triage.json --silent
         """,
     )
     parser.add_argument("--result-dir",  "-r", required=True,  help="Scan result directory to analyze")

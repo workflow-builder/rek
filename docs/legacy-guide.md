@@ -1,5 +1,5 @@
 
-# REK - Reconnaissance Toolkit
+# REK recon toolkit guide
 (Cross-Platform Edition)
 
 **A Modern Recon Playbook for Bug Bounty Hunters**
@@ -10,6 +10,13 @@ This branch is a modified Cross-Platform edition that features Python scripts fo
 
 **Authors:** Jayresearcher, NarutoX, Ninja, jackb898
 
+## Review existing issues
+
+`python3 rek.py defend --demo` runs a fictional maintenance queue with Python 3.10+ and Node.js 22+. No scanner dependencies or network access are required. Add `--checks review/example-checks.json` to see a failed rerun reopen a case.
+
+The command ranks work by business impact, reconciles check evidence, remembers decisions in an optional SQLite file and can retrieve published fixes for linked advisory IDs. The offline browser workspace shares its review rules. It is an experimental maintainer tool, not an autonomous vulnerability-discovery or release-authorization system.
+
+[Defend CLI](defend.md) · [Workspace format](review.md) · [ARTEX comparison](comparison.md) · [Evaluation plan](plan.md) · [README](../README.md)
 
 ## 🤖 LLM Assistant (Local + Remote)
 
@@ -17,7 +24,7 @@ REK now includes an LLM assistant for recon guidance without removing existing w
 
 - **Local mode** (default): uses an Ollama-compatible endpoint (`/api/generate`)
 - **Remote mode**: uses an OpenAI-compatible Chat Completions endpoint (`/chat/completions`)
-- **Config storage**: optional saved config at `~/.rek_llm_config.json` (chmod `600`)
+- **Config storage**: nonsecret settings only at `~/.rek_llm_config.json`. API credentials are not persisted; use a protected environment.
 
 ### CLI Examples
 
@@ -31,19 +38,37 @@ python3 rek.py --llm-prompt "Prioritize my findings" --llm-provider remote --llm
 
 ### Interactive Mode
 
-Run `python3 rek.py` and select **REK LLM Assistant** from the main menu to:
+Run `python3 rek.py --interactive` and select **REK LLM Assistant** from the main menu to:
 1. Ask with local model
 2. Ask with remote API
-3. Save/update default provider/model/URLs/API key
+3. Save/update default provider/model/URLs (not credentials)
+
+## 🧭 Experimental adaptive agent
+
+The `rek_agent` package now provides durable, resumable multi-agent research runs with real host/Docker execution, web reconnaissance, executable web/API methodologies, encrypted evidence artifacts, exact request replay, browser automation and takeover, engagement profiles, deduplication, and a mission-control dashboard. Optional model planning is additive; the deterministic local evaluation needs no API key.
+
+**Start with the [local evaluation guide](local-evaluation.md).** It starts a synthetic vulnerable lab and verifies recon, IDOR, CORS, SQL error differentials, reflection, redirects, JavaScript secrets, replay, browser capture, reports, and resume.
+
+```bash
+python3 rek.py hunt --profile labs/local-profile.json                # lab + mission control
+python3 rek.py hunt --profile labs/local-profile.json --no-dashboard # terminal mode
+python3 rek.py hunt example.com                                     # authorized exact-host profile
+python3 rek.py hunt example.com --scope scope.txt                   # explicit published-program scope
+python3 rek.py hunt --resume ~/.rek/runs/<run-id> --no-dashboard    # resume durable run
+```
+
+Target-only runs use the target as an exact-host allowlist; use `'*.example.com'` only when the program authorizes that wildcard. Candidates and `needs_review` findings require independent operator verification. The standalone research notebook remains offline and does not execute the agent.
+
+See the [autonomous architecture and engineering gates](autonomous.md) and the [full master plan](autonomous-master-plan.md) for future capability tracks.
 
 ## 🚀 Automated Playbook System
 
 ### Core Playbook Features
 The REK toolkit includes two main automated reconnaissance playbooks:
 
-- **[rek-playbook-v1.py](playbook/rek-playbook-v1.py)**: Enhanced version with advanced features and better error handling
-- **[rek-playbook-v2.py](playbook/rek-playbook-v2.py)**: Enhanced URL crawler with better outcomes
-- **[rek-playbook.py](playbook/rek-playbook.py)**: Standard reconnaissance pipeline
+- **[rek-playbook-v1.py](../playbook/rek-playbook-v1.py)**: Enhanced version with advanced features and better error handling
+- **[rek-playbook-v2.py](../playbook/rek-playbook-v2.py)**: Enhanced URL crawler with better outcomes
+- **[rek-playbook.py](../playbook/rek-playbook.py)**: Standard reconnaissance pipeline
 
 Note these are now Python scripts with the same functionality as the Shell scripts. If you are on Linux, you can still use the .sh playbooks/install scripts, but you can use the .py playbooks/install scripts on either Windows or Linux.
 
@@ -52,7 +77,7 @@ Note these are now Python scripts with the same functionality as the Shell scrip
 #### Interactive Playbook Execution (Recommended)
 ```bash
 # Run the interactive menu system
-python3 rek.py
+python3 rek.py --interactive
 
 # Select option 1: Run Recon Playbook
 # Choose your preferred playbook version (can use .sh versions on Unix, or use Python version on Unix or Windows)
@@ -108,23 +133,19 @@ python ./playbook/install-script.py
 ```
 
 
+## 🖥️ Local Research Workspace
+
+The standalone [research workspace](research-workspace.md) provides a private evidence notebook, manual review, local report previews, and a desktop dashboard. It does not run scans or send reports. Choose **Live map** in the desktop dashboard or run `python3 notebook/research_sessions.py --live` to see open notebook windows, recent commands and shared files on one page. New sessions appear automatically. See the [session monitor guide](research-workspace.md#session-monitor) for local privacy settings and snapshots.
+
 ## 🖥️ Web UI (Control Center)
 
-REK now includes a lightweight built-in Python web UI to simplify navigation, monitor live run logs, and inspect generated results without digging through folders manually.
+The older scanner web UI starts playbooks, tracks jobs in `ui_runs/jobs.json`, shows live logs and browses files under `results/`.
 
-### Features
-- Start recon playbooks (`v1`, `v2`, `standard`) from a browser form.
-- Track scan status (`queued`, `running`, `completed`, `failed`) with persisted job history in `ui_runs/jobs.json`.
-- Monitor logs with auto-refresh on a dedicated log page.
-- Browse result files under `results/` directly from the UI.
-- View an architecture-at-a-glance panel summarizing REK pipeline phases for faster navigation.
-
-### Run the UI
 ```bash
-pip install -r requirements.txt
-python3 ui_app.py
+python3 scanners/web_ui.py --host 127.0.0.1
 ```
-Then open: `http://localhost:5000`
+
+Then open `http://localhost:8080`. Without `--host 127.0.0.1` it listens on every network interface.
 
 ## 📋 Playbook Architecture Wireframe
 
@@ -505,7 +526,7 @@ python3 rek.py --org microsoft \
 
 #### Main Menu Options
 ```bash
-python3 rek.py
+python3 rek.py --interactive
 
 # Main Menu Options:
 # 1. Run Recon Playbook    - Execute automated reconnaissance playbooks
@@ -650,11 +671,11 @@ The wordlist generator is available through the interactive menu (option 6) and 
 **Usage:**
 ```bash
 # Access through interactive menu
-python3 rek.py
+python3 rek.py --interactive
 # Select option 6: REK Wordlist Generator
 
 # Or run the standalone generator
-python3 advanced_wordlist_generator.py
+python3 scanners/advanced_wordlist_generator.py
 ```
 
 ## 🤝 Contributing

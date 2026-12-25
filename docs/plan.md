@@ -29,7 +29,7 @@ flowchart LR
 | State and decisions | [Shared engine](../review/agent.js) | Bounded replay. No execution of imported content. |
 | Local context | Project guides and prior closed cases | Evidence never transfers between issues or revisions. |
 | Maintainer controls | [Browser workspace](../review/index.html) | Changes remain in memory until exported. |
-| Automation | [Defend CLI](../rek_defend.py) and [offline CLI](../review/cli.cjs) | Check batches can only add results. Defend adds persistent decisions, explicit maintainer feedback and optional advisory metadata. |
+| Automation | [Defend CLI](../review/rek_defend.py) and [offline CLI](../review/cli.cjs) | Check batches can only add results. Defend adds persistent decisions, explicit maintainer feedback and optional advisory metadata. |
 | Evaluation | [Tests](../review/test/agent.test.cjs) and [sample data](../review/example.js) | Reproducible without API keys or network services. |
 
 The rules are deterministic. They choose an action and stop when an external decision or record is required. A model has no authority over severity, evidence or closure. No model is required for this release.

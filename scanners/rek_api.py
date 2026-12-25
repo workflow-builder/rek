@@ -243,7 +243,7 @@ if FASTAPI_AVAILABLE:
             sys_path_backup = None
             try:
                 import sys
-                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
                 from rek import SubdomainScanner
                 scanner = SubdomainScanner(
                     timeout=req.timeout,

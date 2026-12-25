@@ -1,4 +1,8 @@
 import unittest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "notebook"))
 from research_references import local_references
 class ReferenceTests(unittest.TestCase):
     def test_local_index(self):

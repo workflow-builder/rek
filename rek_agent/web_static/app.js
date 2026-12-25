@@ -4,21 +4,131 @@ let runId=new URLSearchParams(location.search).get('run')||sessionStorage.getIte
 let eventSource=null,poll=null,trafficPoll=null,selectedExchange=null,currentView='home',currentBrowser=null,selectedTask=null,selectedFinding=null;
 let currentAgents={},currentTasks={},currentFindings={},latestState=null;
 let interactionEvents=[],interactionVisible=[],interactionRun='',interactionSeeded=false;
-let sessions=[],lastSessionsFetch=0;
+let sessions=[],lastSessionsFetch=0,programs=[];
 history.replaceState({},'',location.pathname);
 const $=id=>document.getElementById(id);
 function esc(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function line(kind,text){const item=document.createElement('div');item.className='ev '+kind;item.textContent=text;$('log').appendChild(item);$('log').scrollTop=$('log').scrollHeight;}
 async function api(path,options={}){options.headers={...(options.headers||{}),'X-REK-Token':TOKEN,'Content-Type':'application/json'};const response=await fetch(path+(path.includes('?')?'&':'?')+'token='+encodeURIComponent(TOKEN),options);const data=await response.json();if(!response.ok)throw new Error(data.error||response.statusText);return data;}
-function showView(view){if(!$('view-'+view))return;currentView=view;$('flowHint').hidden=view!=='home';$('chartTip').hidden=true;document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));$('view-'+view).classList.add('active');document.querySelectorAll('.tab').forEach(x=>{const active=x.dataset.view===view;x.classList.toggle('active',active);if(active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');});if(view==='traffic')loadExchanges();if(view==='coverage')loadDedup();if(view==='report')loadReport('json');if(view==='interactions')renderInteractions();if(view==='home'){Flow.render(latestState,true);renderCurrentSession();loadSessions();}if(view==='setup')loadModels();if(view==='resources')Resources.load(true);}
-async function startHunt(){const target=$('target').value.trim();if(!target){$('target').focus();return;}const button=$('startResearchButton');button.disabled=true;try{const scope=$('scope').value.trim();const data=await api('/api/hunts',{method:'POST',body:JSON.stringify({target,scope,goals:$('goals').value.trim()})});runId=data.run_id;sessionStorage.setItem('rek-run',runId);ensureInteractionRun();$('log').innerHTML='';line('running','Started autonomous research on '+data.target);recordInteraction({category:'system',status:'running',title:'Research started',detail:data.target,time:Date.now()/1000});connect();showView('home');loadSessions(true);}catch(error){notify(error.message);line('failed',error.message);recordInteraction({category:'system',status:'failed',title:'Could not start research',detail:error.message,time:Date.now()/1000});}finally{button.disabled=false;}}
+function showView(view){if(!$('view-'+view))return;currentView=view;$('flowHint').hidden=view!=='home';$('chartTip').hidden=true;document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));$('view-'+view).classList.add('active');document.querySelectorAll('.tab').forEach(x=>{const active=x.dataset.view===view;x.classList.toggle('active',active);if(active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');});if(view==='traffic')loadExchanges();if(view==='coverage')loadDedup();if(view==='report')loadReport('json');if(view==='interactions')renderInteractions();if(view==='home'){Flow.render(latestState,true);renderCurrentSession();loadSessions();}if(view==='setup'){loadModels();loadSettings();}if(view==='programs')loadPrograms(true);if(view==='resources')Resources.load(true);}
+async function startHunt(){const target=$('target').value.trim();if(!target){$('target').focus();return;}const button=$('startResearchButton');button.disabled=true;try{const scope=$('scope').value.trim();const data=await api('/api/hunts',{method:'POST',body:JSON.stringify({target,scope,goals:$('goals').value.trim(),program:$('programSelect').value,settings:runSettings()})});runId=data.run_id;sessionStorage.setItem('rek-run',runId);ensureInteractionRun();$('log').innerHTML='';line('running','Started autonomous research on '+data.target);recordInteraction({category:'system',status:'running',title:'Research started',detail:data.target,time:Date.now()/1000});connect();showView('home');loadSessions(true);}catch(error){notify(error.message);line('failed',error.message);recordInteraction({category:'system',status:'failed',title:'Could not start research',detail:error.message,time:Date.now()/1000});}finally{button.disabled=false;}}
 function connect(){if(!runId)return;ensureInteractionRun();if(eventSource)eventSource.close();eventSource=new EventSource('/api/agent/'+runId+'/events?token='+encodeURIComponent(TOKEN));eventSource.onmessage=event=>renderEvent(JSON.parse(event.data));eventSource.addEventListener('end',()=>{eventSource.close();refresh();});if(poll)clearInterval(poll);poll=setInterval(refresh,2000);refresh();}
 function ensureInteractionRun(){if(interactionRun===runId)return;interactionRun=runId;interactionEvents=[];interactionSeeded=false;latestState=null;if(!runId)return;try{interactionEvents=JSON.parse(sessionStorage.getItem('rek-interactions-'+runId)||'[]');if(!Array.isArray(interactionEvents))interactionEvents=[];}catch{interactionEvents=[];}}
 function renderCurrentSession(){const panel=$('currentSession');if(!panel)return;const current=sessions.find(item=>item.run_id===runId);const target=latestState?.target||current?.target;if(!runId&&!target){panel.className='current-session muted';panel.textContent='No session open. Your previous runs will remain available here.';return;}const status=latestState?.status||current?.status||'restored';const done=latestState?.done??current?.done;const queued=current?.queued||0;panel.innerHTML=`<span class="state ${esc(status)}">${esc(status)}</span><div><b>${esc(target||runId)}</b><span class="meta">${esc(runId)}${done?' · evidence restored':''}${queued?` · ${queued} queued`:''}</span></div>`;}
 function sessionTime(value){if(!value)return'';try{return new Date(value*1000).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}catch{return'';}}
-function renderSessions(){const list=$('sessionList');if(!list)return;list.innerHTML=sessions.map(item=>{const completed=(item.tasks?.completed||0),failed=(item.tasks?.failed||0),queued=item.queued||0;return`<button class="session-row ${item.run_id===runId?'selected':''}" onclick="openSession('${esc(item.run_id)}')"><span class="state ${esc(item.status)}">${esc(item.status)}</span><span class="session-main"><b>${esc(item.target)}</b><span class="meta">${esc(item.run_id)} · ${esc(sessionTime(item.updated))}</span></span><span class="session-stat"><b>${completed}</b><small>completed</small></span><span class="session-stat"><b>${queued}</b><small>queued</small></span><span class="session-stat"><b>${failed}</b><small>failed</small></span><span class="session-stat"><b>${item.exchanges||0}</b><small>requests</small></span></button>`;}).join('')||'<span class="muted">No saved sessions yet. Completed runs will stay here after a console restart.</span>';renderCurrentSession();}
-async function loadSessions(force=false){if(!force&&Date.now()-lastSessionsFetch<8000)return;lastSessionsFetch=Date.now();try{const data=await api('/api/sessions');sessions=data.items||[];renderSessions();}catch(error){const list=$('sessionList');if(list)list.textContent='Could not load saved sessions: '+error.message;}}
-async function openSession(id){if(!id||id===runId&&latestState)return;try{const data=await api('/api/sessions/'+id+'/open',{method:'POST',body:'{}'});if(eventSource)eventSource.close();runId=data.run_id;sessionStorage.setItem('rek-run',runId);selectedTask=null;selectedFinding=null;selectedExchange=null;currentTasks={};currentFindings={};currentAgents={};ensureInteractionRun();latestState=null;connect();showView('home');await loadSessions(true);notify('Session restored. Completed work was not replayed.');}catch(error){notify(error.message);}}
+let sessionRequest = 0;
+function renderSessions() {
+  const list = $('sessionList');
+  list.innerHTML = sessions.map(item => {
+    const id = esc(item.run_id), target = esc(item.target);
+    const blocked = item.delete_blocked ?? 'Restart the REK console to enable session deletion.';
+    const stat = (value, label) => `<span class="session-stat"><b>${esc(value || 0)}</b><small>${label}</small></span>`;
+    return `<div class="session-entry${item.run_id === runId ? ' selected' : ''}">
+      <button type="button" class="session-row" data-open-session="${id}">
+        <span class="state ${esc(item.status)}">${esc(item.status)}</span>
+        <span class="session-main"><b>${target}</b><span class="meta">${id} · ${esc(sessionTime(item.updated))}</span></span>
+        ${stat(item.tasks?.completed, 'completed')}${stat(item.queued, 'queued')}
+        ${stat(item.tasks?.failed, 'failed')}${stat(item.exchanges, 'requests')}
+      </button>
+      <button type="button" class="session-delete" data-delete-session="${id}"
+        aria-label="Delete session for ${target}, ${id}" title="${esc(blocked || 'Delete session')}"${blocked ? ' disabled' : ''}>
+        <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span>
+      </button>
+    </div>`;
+  }).join('') || '<span class="muted">No saved sessions yet. Completed runs will stay here after a console restart.</span>';
+  renderCurrentSession();
+}
+async function loadSessions(force = false) {
+  if (!force && Date.now() - lastSessionsFetch < 8000) return;
+  lastSessionsFetch = Date.now();
+  const request = ++sessionRequest;
+  try {
+    const data = await api('/api/sessions');
+    if (request !== sessionRequest) return;
+    sessions = data.items || [];
+    renderSessions();
+  } catch (error) {
+    if (request === sessionRequest) $('sessionList').textContent = 'Could not load saved sessions: ' + error.message;
+  }
+}
+const deleteDialog = $('deleteSessionDialog');
+$('sessionList').addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button || button.disabled) return;
+  if (button.dataset.openSession) return openSession(button.dataset.openSession);
+  const item = sessions.find(session => session.run_id === button.dataset.deleteSession);
+  if (!item || item.delete_blocked) return;
+  deleteDialog.dataset.runId = item.run_id;
+  $('deleteTarget').textContent = item.target;
+  $('deleteDetails').textContent = item.run_id + ' · ' + sessionTime(item.updated);
+  $('deleteError').hidden = true;
+  $('sessionFeedback').hidden = true;
+  deleteDialog.showModal();
+});
+$('cancelDelete').onclick = () => deleteDialog.close();
+deleteDialog.oncancel = event => { if ($('confirmDelete').disabled) event.preventDefault(); };
+$('confirmDelete').onclick = async () => {
+  const id = deleteDialog.dataset.runId;
+  $('confirmDelete').disabled = $('cancelDelete').disabled = true;
+  $('deleteError').hidden = true;
+  try {
+    await api('/api/sessions/' + encodeURIComponent(id), {method: 'DELETE'});
+    sessionStorage.removeItem('rek-interactions-' + id);
+    if (sessionStorage.getItem('rek-run') === id) sessionStorage.removeItem('rek-run');
+    if (runId === id) {
+      // Reset all console views, including cached reports and evidence.
+      eventSource?.close();
+      clearInterval(poll);
+      clearInterval(trafficPoll);
+      runId = '';
+      location.replace('?token=' + encodeURIComponent(TOKEN));
+      return;
+    }
+    deleteDialog.close();
+    sessions = sessions.filter(item => item.run_id !== id);
+    renderSessions();
+    $('sessionFeedback').textContent = 'Session deleted.';
+    $('sessionFeedback').hidden = false;
+    await loadSessions(true);
+  } catch (error) {
+    $('deleteError').textContent = error.message;
+    $('deleteError').hidden = false;
+  } finally {
+    $('confirmDelete').disabled = $('cancelDelete').disabled = false;
+  }
+};
+async function loadPrograms(force=false){if(!force&&programs.length)return;try{const data=await api('/api/programs');programs=data.items||[];const select=$('programSelect');if(select){const current=select.value;select.innerHTML='<option value="">Custom target…</option>'+programs.map(item=>`<option value="${esc(item.id)}">${esc(item.name)} · ${item.scope_count} scope entries</option>`).join('');select.value=current;}const list=$('programList');if(list)list.innerHTML=programs.map(item=>`<button class="program-card" onclick="chooseProgram('${esc(item.id)}')"><span class="program-card-title"><b>${esc(item.name)}</b><span class="meta">${item.scope_count} scope entries · ${esc(item.execution)}</span></span><span class="program-card-target">${esc(item.target)}</span><span class="program-card-action">Select program →</span></button>`).join('')||'<span class="muted">No saved program profiles. Add a *-profile.json file under the configured targets directory.</span>';}catch(error){const list=$('programList');if(list)list.textContent='Could not load programs: '+error.message;}}
+async function chooseProgram(id){try{const detail=await api('/api/programs/'+id);$('programSelect').value=id;$('target').value=detail.target;$('scope').value=(detail.in_scope||[]).join('\n');$('programSummary').textContent=`${detail.in_scope.length} scope entries · ${detail.execution} · saved program scope is enforced`;if($('setExecution')){$('setExecution').value=detail.execution;$('setExecution').disabled=true;}showView('setup');}catch(error){notify(error.message);}}
+async function selectProgram(){const id=$('programSelect').value;if(!id){$('programSummary').textContent='Custom target. Enter only assets you are authorized to test.';if($('setExecution'))$('setExecution').disabled=false;return;}await chooseProgram(id);}
+let settingsLoaded=false;
+async function loadSettings(){if(settingsLoaded)return;try{const data=await api('/api/settings');const select=$('setExecution');if(select){select.innerHTML=(data.executions||[]).map(name=>`<option value="${esc(name)}">${esc(name.replaceAll('_',' '))}</option>`).join('');select.value=data.execution;}const set=(id,value)=>{if($(id))$(id).value=value;};set('setWorkers',data.workers);set('setPages',data.max_pages);set('setDepth',data.max_depth);set('setIntents',data.max_intents);set('setHosts',data.max_hosts);set('setRounds',data.research_rounds);set('setTaskTokens',data.task_tokens);set('setTotalTokens',data.max_total_tokens);if($('setAdaptive'))$('setAdaptive').checked=!!data.adaptive;settingsLoaded=true;}catch(error){$('modelStatus').textContent=error.message;}}
+function runSettings(){const number=id=>{const value=$(id)?.value;return value===''||value==null?undefined:Number(value);};const settings={execution:$('setExecution')?.value||undefined,workers:number('setWorkers'),max_pages:number('setPages'),max_depth:number('setDepth'),max_intents:number('setIntents'),max_hosts:number('setHosts'),research_rounds:number('setRounds'),task_tokens:number('setTaskTokens'),max_total_tokens:number('setTotalTokens'),adaptive:$('setAdaptive')?$('setAdaptive').checked:undefined};Object.keys(settings).forEach(key=>settings[key]===undefined&&delete settings[key]);return settings;}
+let sessionOpenRequest = 0;
+async function openSession(id) {
+  const request = ++sessionOpenRequest;
+  const previous = runId;
+  if (!id || (id === runId && latestState)) return;
+  $('sessionFeedback').hidden = true;
+  try {
+    const data = await api('/api/sessions/' + id + '/open', {method: 'POST', body: '{}'});
+    if (request !== sessionOpenRequest || runId !== previous) return;
+    eventSource?.close();
+    runId = data.run_id;
+    sessionStorage.setItem('rek-run', runId);
+    selectedTask = selectedFinding = selectedExchange = null;
+    currentTasks = {};
+    currentFindings = {};
+    currentAgents = {};
+    ensureInteractionRun();
+    latestState = null;
+    notify('');
+    connect();
+    showView('home');
+    await loadSessions(true);
+  } catch (error) {
+    if (request === sessionOpenRequest) notify(error.message);
+  }
+}
 function persistInteractions(){if(!runId)return;try{sessionStorage.setItem('rek-interactions-'+runId,JSON.stringify(interactionEvents.slice(-350)));}catch{}}
 function recordInteraction(item,event={}){ensureInteractionRun();const time=Number(item.time||event.t||Date.now()/1000);const entry={category:item.category||'system',status:item.status||'running',title:String(item.title||'Research interaction'),detail:String(item.detail||'').slice(0,1200),time,taskId:item.taskId||event.data?.task_id||'',findingId:item.findingId||event.data?.finding_id||null,evidenceId:item.evidenceId||event.data?.evidence_id||null,id:item.id||`${event.kind||item.category}:${item.taskId||event.data?.task_id||''}:${item.title}:${Math.round(time*1000)}`};if(interactionEvents.some(existing=>existing.id===entry.id))return;interactionEvents.push(entry);interactionEvents=interactionEvents.slice(-350);persistInteractions();renderInteractions();}
 function describeEvent(event){const kind=event.kind,data=event.data||{};const goal=data.goal||data.trigger||{};const objective=goal.objective||goal.url||goal.domain||'';const base={taskId:data.task_id||'',findingId:data.finding_id||null,evidenceId:data.evidence_id||null,time:event.t};switch(kind){
@@ -66,11 +176,52 @@ case'run_start':return{...base,category:'agent',status:'running',title:`Agent ob
 case'run_end':return{...base,category:'agent',status:data.stopped==='complete'?'completed':'limited',title:'Agent context closed',detail:`${data.turns||0} turns · ${data.findings||0} findings`};
 default:return{...base,category:'system',status:'running',title:String(kind).replaceAll('_',' '),detail:objective||JSON.stringify(data).slice(0,500)};}}
 function renderEvent(event){const item=describeEvent(event);line(item.status,`${item.title}${item.detail?' — '+item.detail.slice(0,500):''}`);recordInteraction(item,event);}
-async function refresh(){if(!runId)return;try{const state=await api('/api/agent/'+runId+'/state');ensureInteractionRun();latestState=state;notify(state.done&&state.error&&state.error!==state.status?state.error:'');seedInteractions(state);renderHeader(state);renderCurrentSession();loadSessions();const open=(state.findings||[]).filter(item=>['candidate','needs_review'].includes(item.status)).length;$('findingCount').textContent=open;const tested=state.coverage.filter(item=>item.state==='tested').length;$('coverageCount').textContent=`${state.coverage.length?Math.round(tested/state.coverage.length*100):0}% tested · ${tested} of ${state.coverage.length}`;if(state.models?.length)$('modelStatus').textContent=state.models.map(model=>model.model+' · '+model.provider).join(' → ');renderAgents(state.agents);renderTasks(state);renderFindings(state.findings);renderCoverage(state.coverage);renderFacts(state.facts||[]);Flow.render(state);Resources.load();renderInteractions();}catch(error){notify(error.message);}}
+let stateRequest = 0, lastStateResponse = 0;
+async function refresh() {
+  if (!runId) return;
+  const id = runId, request = ++stateRequest;
+  // Polls can arrive out of order, including after another saved session was selected.
+  const stale = () => id !== runId || request < lastStateResponse;
+  try {
+    const state = await api('/api/agent/' + id + '/state');
+    if (stale()) return;
+    lastStateResponse = request;
+    ensureInteractionRun();
+    latestState = state;
+    const error = state.done && state.error && state.error !== state.status ? state.error : '';
+    if (error || $('notice').dataset.source === 'state') notify(error, 'state');
+    seedInteractions(state);
+    renderHeader(state);
+    renderCurrentSession();
+    loadSessions();
+    const open = (state.findings || []).filter(item => ['candidate', 'needs_review'].includes(item.status)).length;
+    $('findingCount').textContent = open;
+    const tested = state.coverage.filter(item => item.state === 'tested').length;
+    $('coverageCount').textContent = `${state.coverage.length ? Math.round(tested / state.coverage.length * 100) : 0}% tested · ${tested} of ${state.coverage.length}`;
+    if (state.models?.length) $('modelStatus').textContent = state.models.map(model => model.model + ' · ' + model.provider).join(' → ');
+    renderAgents(state.agents);
+    renderTasks(state);
+    renderFindings(state.findings);
+    renderCoverage(state.coverage);
+    renderFacts(state.facts || []);
+    Flow.render(state);
+    Resources.load();
+    renderInteractions();
+  } catch (error) {
+    if (stale()) return;
+    lastStateResponse = request;
+    notify(error.message, 'state');
+  }
+}
 function seedInteractions(state){if(interactionSeeded)return;interactionSeeded=true;const derived=[];for(const task of state.tasks||[]){let goal={};try{goal=JSON.parse(task.goal||'{}')}catch{}derived.push({id:`task:${task.id}:${task.status}:${task.updated}`,category:'agent',status:task.status,title:`${task.role} · ${task.status}`,detail:resultText(task)||goal.objective||goal.url||task.skill,time:task.updated||task.created,taskId:task.id});}for(const item of state.experiments||[]){derived.push({id:`experiment:${item.id}:${item.status}:${item.verdict}:${item.updated}`,category:'validation',status:item.status==='failed'?'failed':item.verdict==='reproduced'?'completed':'candidate',title:`${item.kind} · ${item.verdict||item.status}`,detail:item.rationale||item.next_step||item.name,time:item.updated||item.created,taskId:item.task_id,evidenceId:item.test_evidence_id});}for(const fact of state.facts||[]){derived.push({id:`fact:${fact.id}`,category:'discovery',status:'completed',title:`Shared fact #${fact.id} · ${fact.source||'agent'}`,detail:fact.content,time:fact.created,taskId:fact.task_id||''});}for(const item of derived){if(!interactionEvents.some(existing=>existing.id===item.id))interactionEvents.push(item);}interactionEvents.sort((a,b)=>a.time-b.time);interactionEvents=interactionEvents.slice(-350);persistInteractions();}
 function interactionTime(value){if(!value)return'—';try{return new Date(value*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});}catch{return'—';}}
 function renderInteractions(){const count=$('interactionCount');if(count)count.textContent=interactionEvents.length;const timeline=$('interactionTimeline');if(!timeline)return;const filter=$('interactionFilter')?.value||'all';interactionVisible=interactionEvents.filter(item=>filter==='all'||item.category===filter).slice(-250).reverse();timeline.innerHTML=interactionVisible.map((item,index)=>`<article class="interaction-item clickable ${esc(item.status)}" tabindex="0" onclick="openInteraction(${index})"><time>${esc(interactionTime(item.time))}</time><span class="interaction-node"></span><div><b>${esc(item.title)}</b>${item.detail?`<p>${esc(item.detail)}</p>`:''}</div><span class="meta">${esc(item.category)}</span></article>`).join('')||'<span class="muted">No interactions match this filter.</span>';}
-function notify(message){$('notice').textContent=message||'';$('notice').hidden=!message;}
+function notify(message, source = '') {
+  const notice = $('notice');
+  notice.textContent = message || '';
+  notice.hidden = !message;
+  notice.dataset.source = source;
+}
 function runState(state){return !state.done&&state.state==='paused'?'paused':state.status||'idle';}
 function renderHeader(state){const value=runState(state);const tone={completed:'clear',running:'active',paused:'active',stopping:'active',failed:'failed',cancelled:'failed'}[value]||'';$('headerTarget').textContent=state.target||'No target selected';$('headerTarget').title=state.run_id||'';$('runStatus').textContent=value;$('runStatus').className='run-status '+tone;const canPause=!state.done&&value!=='paused';const stopped=!!state.done&&value==='cancelled';const label=stopped?'Stopped runs cannot be resumed':canPause?'Pause run':'Resume run';const button=$('pauseButton');button.disabled=stopped;button.title=label;button.setAttribute('aria-label',label);button.querySelector('use').setAttribute('href',canPause?'#i-pause':'#i-play');$('stopButton').disabled=!!state.done;}
 function applyTheme(theme){document.documentElement.dataset.theme=theme;const label=theme==='dark'?'Switch to light theme':'Switch to dark theme';$('themeButton').title=label;$('themeButton').setAttribute('aria-label',label);$('themeButton').querySelector('use').setAttribute('href',theme==='dark'?'#i-sun':'#i-moon');}
@@ -107,4 +258,4 @@ async function configureModel(){const button=$('modelButton');button.disabled=tr
 async function loadSkills(){try{const skills=await api('/api/skills');$('skills').innerHTML=skills.map(skill=>`<div><b>${esc(skill.name)}</b><br><span class="muted">${esc(skill.phase)}</span></div>`).join('');}catch(error){$('skills').textContent=error.message;}}
 document.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('.clickable[tabindex]')){event.preventDefault();event.target.click();}});
 applyTheme(document.documentElement.dataset.theme);Flow.start();Resources.start();Flow.render(null);
-loadModels();loadSkills();loadSessions(true);if(runId)connect();
+loadModels();loadSkills();loadPrograms(true);loadSessions(true);if(runId)connect();

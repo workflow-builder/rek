@@ -52,7 +52,17 @@ class ResearchEngine:
         "autonomous-researcher": "web-app-mapping",
         "evidence-challenger": "finding-evidence",
     }
-    PLANNER_ROLES = set(MODEL_ROLE_SKILLS)
+    METHOD_ROLE_SKILLS = {
+        "cors-reviewer": "api-recon",
+        "redirect-reviewer": "client-side-security",
+        "misconfiguration-analyst": "security-misconfiguration",
+    }
+    PLANNER_ROLES = set(MODEL_ROLE_SKILLS) | set(METHOD_ROLE_SKILLS)
+    REDIRECT_PARAMETER_NAMES = {
+        "next", "url", "redirect", "redirecturl", "redirect_url", "redirect_uri",
+        "return", "returnurl", "return_url", "continue", "destination", "target",
+        "partnerredirecturl", "callback", "return_to",
+    }
 
     def __init__(
         self, profile: EngagementProfile, run_dir: str | Path,
@@ -619,6 +629,7 @@ class ResearchEngine:
             return {}
         return {
             "origin": service["origin"], "route_count": service["route_count"],
+            "technologies": service.get("technologies", []),
             "related_routes": service["endpoints"][:8],
         }
 
@@ -1027,7 +1038,7 @@ class ResearchEngine:
                 redirect_params = {"next", "url", "redirect", "return", "returnurl", "continue", "destination", "target"}
                 for parameter in parameters & redirect_params:
                     add("redirect-reviewer", "client-side-security", link, parameter, 80)
-            add("cors-reviewer", "api-security", page.url, priority=35)
+            add("cors-reviewer", "api-recon", page.url, priority=35)
         add(
             "misconfiguration-analyst", "security-misconfiguration", self.base_url,
             priority=20, asset_id=result.pages[0].asset_id if result.pages else None,
@@ -1180,9 +1191,16 @@ class ResearchEngine:
                     raise ValueError(f"planner selected an unavailable methodology: {skill}")
                 if role in self.MODEL_ROLE_SKILLS and skill != self.MODEL_ROLE_SKILLS[role]:
                     raise ValueError(f"{role} must use {self.MODEL_ROLE_SKILLS[role]} methodology")
+                if role in self.METHOD_ROLE_SKILLS and skill != self.METHOD_ROLE_SKILLS[role]:
+                    raise ValueError(f"{role} must use {self.METHOD_ROLE_SKILLS[role]} methodology")
                 rationale = str(proposal.get("rationale", ""))[:1000]
-                if not rationale:
-                    raise ValueError("every research proposal requires an evidence-based rationale")
+                if len(rationale.strip()) < 20 or not re.search(
+                    r"(?:observ|recon|crawl|script|javascript|source|bundle|endpoint|route|parameter|"
+                    r"config|header|cors|redirect|flow|finding|candidate|service|api|response|request|"
+                    r"session|sso|token|tenant|client|evidence|experiment|hypothes|code|html|\bjs\b)",
+                    rationale, re.I,
+                ):
+                    raise ValueError("planner rationale must cite concrete observed evidence")
                 prior = len(self._planned_keys)
                 intent_id = self._queue_intent(
                     role, skill, goal, priority=max(-100, min(100, float(proposal.get("priority", 10)))),
@@ -1199,6 +1217,94 @@ class ResearchEngine:
                 self.emit("planner_rejected", {"reason": str(exc), "role": proposal.get("role", "")})
         return len(self._planned_keys) - before
 
+    @staticmethod
+    def _normalize_observed_path(path: str) -> str:
+        normalized = path or "/"
+        if not normalized.startswith("/"):
+            normalized = "/" + normalized
+        if normalized != "/":
+            normalized = normalized.rstrip("/") or "/"
+        return normalized
+
+    def _observed_url_index(self) -> dict:
+        """Index observed application paths and their real query parameters."""
+        from .research_map import CANARY_VALUES
+
+        index = {}
+        for asset in self.graph.list_assets():
+            if asset.get("type") not in {"app", "endpoint"}:
+                continue
+            value = asset.get("value", "")
+            if not isinstance(value, str) or not value.startswith(("http://", "https://")):
+                continue
+            if CANARY_VALUES.search(value):
+                continue
+            try:
+                data = json.loads(asset.get("data") or "{}")
+            except (TypeError, ValueError):
+                data = {}
+            if not isinstance(data, dict) or data.get("source") == "experiment":
+                continue
+            try:
+                parts = urlsplit(value)
+                host = (parts.hostname or "").lower()
+            except ValueError:
+                continue
+            if not host:
+                continue
+            path = self._normalize_observed_path(parts.path)
+            entry = index.setdefault((host, path), {"urls": [], "params": {}})
+            entry["urls"].append(value)
+            for name in data.get("parameters") or []:
+                if isinstance(name, str) and name.strip():
+                    entry["params"].setdefault(name.strip(), set())
+            for name, param_value in parse_qsl(parts.query, keep_blank_values=True):
+                if name.strip():
+                    entry["params"].setdefault(name.strip(), set()).add(param_value)
+        base = urlsplit(self.base_url)
+        base_host = (base.hostname or "").lower()
+        if base_host:
+            index.setdefault(
+                (base_host, self._normalize_observed_path(base.path or "/")),
+                {"urls": [self.base_url], "params": {}},
+            )
+        return index
+
+    @staticmethod
+    def _validate_research_quality(objective: str, hypothesis: str) -> None:
+        text = f"{objective}\n{hypothesis}"
+        if re.search(
+            r"\b(?:arbitrary|nonexistent|non-existent|random|fabricated|guessed)\b",
+            text, re.I,
+        ) and re.search(r"\b(?:route|path|url|endpoint|parameter|request)\b", text, re.I):
+            raise ValueError("planner must not test arbitrary or nonexistent routes/parameters")
+        if re.search(
+            r"^(?:test|check|verify|probe|inspect)\s+(?:the\s+)?(?:parameterized\s+|generic\s+|"
+            r"observed\s+)?(?:config|endpoint|api|route|url|parameter)(?:\s+(?:endpoint|route|url|api))?[.!]?$",
+            objective.strip(), re.I,
+        ):
+            raise ValueError("planner objective must explain the concrete behavior being tested")
+        substantive = re.compile(
+            r"(?:leak|expos|disclos|bypass|access[- ]control|authoriz|privilege|sensitive|tenant|"
+            r"config|credential|token|secret|redirect|cors|cross-origin|origin|session|internal|"
+            r"other user|sibling|malform|inject|xss|ssrf|account takeover|source map|sourcemap|"
+            r"debug|verbose|missing (?:auth|authentication|header|check)|unauthenticated (?:access|request))",
+            re.I,
+        )
+        if re.search(r"\b(?:returns?|responds?|yields?|results?\s+in)\s+(?:http\s+)?(?:401|403|404|405|301|302)\b", hypothesis, re.I):
+            if not substantive.search(hypothesis):
+                raise ValueError("planner hypothesis only predicts expected status behavior")
+        if re.search(
+            r"\b(?:requires?|needs?|protected (?:by|with)|expects?)\b.*"
+            r"\b(?:authentication|auth|api[ -]?key|token|login|session)\b",
+            hypothesis, re.I,
+        ) and not re.search(
+            r"(?:bypass|without|leak|expos|disclos|accepts? unauthenticated|unauthenticated.*(?:access|allow)|"
+            r"missing (?:auth|authentication|check)|misconfigur|privilege|other user|sensitive)",
+            hypothesis, re.I,
+        ):
+            raise ValueError("planner hypothesis only states an expected authentication requirement")
+
     def _validate_planner_goal(self, role: str, goal: dict) -> None:
         encoded = json.dumps(goal, ensure_ascii=False)
         if len(encoded) > 16_000:
@@ -1208,19 +1314,44 @@ class ResearchEngine:
         url = goal.get("url")
         if role in self.METHOD_ROLES and not url:
             raise ValueError(f"{role} requires an observed URL")
+        observed_entry = None
         if url:
             if not isinstance(url, str) or not url.startswith(("http://", "https://")):
                 raise ValueError("planner URLs must be absolute HTTP(S) URLs")
             if self.scope.check_targets([url]):
                 raise ValueError("planner URL is outside approved scope")
-            observed_hosts = {
-                (urlsplit(asset["value"]).hostname or "").lower()
-                for asset in self.graph.list_assets()
-                if asset["type"] in {"app", "endpoint"} and asset["value"].startswith(("http://", "https://"))
-            }
+            parts = urlsplit(url)
+            host = (parts.hostname or "").lower()
+            index = self._observed_url_index()
+            observed_hosts = {item_host for item_host, _ in index}
             observed_hosts.add(hostname(self.base_url).lower())
-            if (urlsplit(url).hostname or "").lower() not in observed_hosts:
+            if host not in observed_hosts:
                 raise ValueError("planner URL must belong to an observed application")
+            path = self._normalize_observed_path(parts.path)
+            observed_entry = index.get((host, path))
+            if observed_entry is None:
+                raise ValueError("planner URL path must match an observed endpoint or application route")
+            for name, value in parse_qsl(parts.query, keep_blank_values=True):
+                if name not in observed_entry["params"]:
+                    raise ValueError(f"planner URL parameter '{name}' was not observed on this route")
+                if value:
+                    observed_values = {item for item in observed_entry["params"][name] if item}
+                    if value not in observed_values:
+                        raise ValueError(
+                            f"planner URL parameter '{name}' value was not observed; omit invented values"
+                        )
+            parameter = goal.get("parameter")
+            if parameter is not None:
+                if not isinstance(parameter, str) or not parameter.strip():
+                    raise ValueError("planner parameter must be a non-empty name")
+                if parameter not in observed_entry["params"]:
+                    raise ValueError(f"planner parameter '{parameter}' was not observed on this route")
+        if role == "redirect-reviewer":
+            parameter = goal.get("parameter")
+            if not parameter:
+                raise ValueError("redirect-reviewer requires an observed query parameter")
+            if parameter.lower() not in self.REDIRECT_PARAMETER_NAMES:
+                raise ValueError("redirect-reviewer parameter is not redirect-like")
         if role in self.MODEL_ROLE_SKILLS:
             objective = goal.get("objective")
             if not isinstance(objective, str) or len(objective.strip()) < 20:
@@ -1230,6 +1361,36 @@ class ResearchEngine:
                     raise ValueError("autonomous research requires an observed application or service URL")
                 if not isinstance(goal.get("hypothesis"), str) or len(goal["hypothesis"].strip()) < 15:
                     raise ValueError("autonomous research requires a falsifiable hypothesis")
+                self._validate_research_quality(objective.strip(), goal["hypothesis"].strip())
+            if role == "evidence-challenger":
+                finding_id = goal.get("finding_id")
+                if finding_id is not None:
+                    if isinstance(finding_id, bool) or not isinstance(finding_id, int):
+                        raise ValueError("challenger finding_id must be an integer")
+                    finding = self.graph.get_finding(finding_id)
+                    if not finding:
+                        raise ValueError("challenger finding was not found")
+                    if finding.get("status") not in {"candidate", "duplicate", "needs_review"}:
+                        raise ValueError("challenger finding is not an active candidate")
+                else:
+                    group = goal.get("competition_group")
+                    if not isinstance(group, str) or not group.strip():
+                        raise ValueError("evidence-challenger requires a finding_id or competition_group")
+                    hypotheses = [
+                        item for item in self.graph.list_hypotheses()
+                        if item.get("competition_group") == group
+                    ]
+                    hypothesis_ids = {item["id"] for item in hypotheses}
+                    experiments = [
+                        item for item in self.graph.list_experiments()
+                        if item.get("hypothesis_id") in hypothesis_ids
+                    ]
+                    verdicts = {
+                        item.get("verdict") for item in experiments
+                        if item.get("status") in {"completed", "failed"}
+                    }
+                    if not experiments or "negative" not in verdicts or not (verdicts & {"candidate", "reproduced"}):
+                        raise ValueError("challenger competition_group lacks completed conflicting evidence")
             for match in re.finditer(r"https?://[^\s<>\"']+", objective):
                 if self.scope.check_targets([match.group(0)]):
                     raise ValueError("model objective contains an out-of-scope URL")
@@ -1252,10 +1413,22 @@ class ResearchEngine:
 
     def _asset_for_goal(self, goal: dict) -> Optional[int]:
         url = goal.get("url")
-        if not url:
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
             return None
-        for asset in self.graph.list_assets():
-            if asset["value"] == url and asset["type"] in {"app", "endpoint"}:
+        target = urlsplit(url)
+        target_key = ((target.hostname or "").lower(), self._normalize_observed_path(target.path))
+        assets = self.graph.list_assets()
+        for asset in assets:
+            if asset["type"] == "endpoint" and asset["value"] == url:
+                return int(asset["id"])
+        for asset in assets:
+            if asset["type"] not in {"app", "endpoint"}:
+                continue
+            value = asset.get("value", "")
+            if not isinstance(value, str) or not value.startswith(("http://", "https://")):
+                continue
+            parts = urlsplit(value)
+            if ((parts.hostname or "").lower(), self._normalize_observed_path(parts.path)) == target_key:
                 return int(asset["id"])
         return None
 

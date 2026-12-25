@@ -911,7 +911,7 @@ class ReconTool:
             print(
                 colored("1. ", "green") +
                 colored("Subdomain Enumeration", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 scanners/rek-beta.py ", "green") +
                 colored("-d", "cyan") + " xyz.com " +
                 colored("-w", "cyan") + " subdomains.txt " +
                 colored("--dir-wordlist", "cyan") + " common.txt " +
@@ -922,7 +922,7 @@ class ReconTool:
             print(
                 colored("2. ", "green") +
                 colored("HTTP Status Checking", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 scanners/rek-beta.py ", "green") +
                 colored("--input", "cyan") + " results.txt " +
                 colored("-o", "cyan") + " http_results.csv " +
                 colored("-t", "cyan") + " 15 " +
@@ -931,7 +931,7 @@ class ReconTool:
             print(
                 colored("3. ", "green") +
                 colored("Directory Scanning", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 scanners/rek-beta.py ", "green") +
                 colored("--input", "cyan") + " http_results.csv " +
                 colored("--status", "cyan") + " 200,301 " +
                 colored("--dir-wordlist", "cyan") + " common.txt " +
@@ -953,7 +953,7 @@ class ReconTool:
             print(
                 colored("1. ", "green") +
                 colored("Search by Domain", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 scanners/rek-beta.py ", "green") +
                 colored("--email-domain", "cyan") + " xyz.com " +
                 colored("-o", "cyan") + " email_results.csv " +
                 colored("--token", "cyan") + " ghp_xxx " +
@@ -963,7 +963,7 @@ class ReconTool:
             print(
                 colored("2. ", "green") +
                 colored("Search by Username or Organization", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 scanners/rek-beta.py ", "green") +
                 colored("--org", "cyan") + " microsoft " +
                 colored("-o", "cyan") + " email_results.csv " +
                 colored("--token", "cyan") + " ghp_xxx " +
@@ -1285,7 +1285,7 @@ class ReconTool:
         print(colored("Example commands:", "yellow"))
         print(
             colored("  Subdomain Enumeration: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 scanners/rek-beta.py ", "green") +
             colored("-d", "cyan") + " xyz.com " +
             colored("-w", "cyan") + " subdomains.txt " +
             colored("-t", "cyan") + " 15 " +
@@ -1296,7 +1296,7 @@ class ReconTool:
         )
         print(
             colored("  HTTP Status Checking: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 scanners/rek-beta.py ", "green") +
             colored("--input", "cyan") + " results.txt " +
             colored("-o", "cyan") + " http_results.csv " +
             colored("-t", "cyan") + " 15 " +
@@ -1304,7 +1304,7 @@ class ReconTool:
         )
         print(
             colored("  Directory Scanning: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 scanners/rek-beta.py ", "green") +
             colored("--input", "cyan") + " http_results.csv " +
             colored("--status", "cyan") + " 200,301 " +
             colored("--dir-wordlist", "cyan") + " common.txt " +
@@ -1314,7 +1314,7 @@ class ReconTool:
         )
         print(
             colored("  Email Search: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 scanners/rek-beta.py ", "green") +
             colored("--email-domain", "cyan") + " xyz.com " +
             colored("-o", "cyan") + " email_results.csv " +
             colored("--token", "cyan") + " ghp_xxx " +

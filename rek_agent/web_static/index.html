@@ -24,6 +24,7 @@
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14A8.5 8.5 0 1 1 10 3.500a7 7 0 0 0 10.5 10.500z"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.5 12H22M5 5l1.7 1.700M17.3 17.3 19 19M5 19l1.7-1.700M17.3 6.7 19 5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
   <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></symbol>
   <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2.5 6 2.5 6-2.500V18l-6 2.500L9 18l-6 2.500zM9 3.500V18M15 6v14.5"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="M11.5 11.5 20 3M16 7l3 3"/></symbol>
@@ -54,6 +55,7 @@
 
 <nav class="tabs" aria-label="Mission control">
   <button class="tab active" aria-current="page" data-view="home" onclick="showView('home')">Overview</button>
+  <button class="tab" data-view="programs" onclick="showView('programs')">Programs</button>
   <button class="tab" data-view="resources" onclick="showView('resources')">Resource graph</button>
   <button class="tab" data-view="findings" onclick="showView('findings')">Findings <b id="findingCount" class="nav-count">0</b></button>
   <button class="tab" data-view="overview" onclick="showView('overview')">Agents</button>
@@ -67,14 +69,24 @@
 
 <main>
   <section id="view-home" class="view active">
-    <section class="panel program-panel">
-      <div class="section-head"><h2><svg class="icon"><use href="#i-target"/></svg>Target programs</h2><button class="text-button" onclick="loadPrograms(true)">Refresh programs</button></div>
-      <div id="programList" class="program-list muted">Loading program profiles…</div>
-    </section>
     <section class="panel sessions-panel">
       <div class="section-head"><h2><svg class="icon"><use href="#i-database"/></svg>Research sessions</h2><button class="text-button" onclick="loadSessions(true)">Refresh sessions</button></div>
       <div id="currentSession" class="current-session muted">No session open. Your previous runs will remain available here.</div>
       <div id="sessionList" class="session-list muted">Loading saved sessions…</div>
+      <p id="sessionFeedback" role="status" hidden></p>
+      <dialog id="deleteSessionDialog" aria-labelledby="deleteTitle" aria-describedby="deleteTarget deleteDetails deleteWarning">
+        <h2 id="deleteTitle">Delete this session?</h2>
+        <div class="delete-summary">
+          <b id="deleteTarget"></b>
+          <div id="deleteDetails" class="meta"></div>
+        </div>
+        <p id="deleteWarning">This permanently deletes the session and all its local evidence, including traffic, findings and reports. This cannot be undone.</p>
+        <p id="deleteError" role="alert" hidden></p>
+        <div class="head-actions">
+          <button id="cancelDelete" type="button" autofocus>Cancel</button>
+          <button id="confirmDelete" type="button">Delete session</button>
+        </div>
+      </dialog>
     </section>
     <div id="homeEmpty" class="panel empty-state">
       <svg class="icon"><use href="#i-flow"/></svg>
@@ -106,6 +118,14 @@
         </section>
       </div>
     </div>
+  </section>
+
+  <section id="view-programs" class="view">
+    <section class="panel">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-target"/></svg>Target programs</h2><div class="head-actions"><button class="text-button" onclick="loadPrograms(true)">Refresh programs</button><button class="primary" onclick="showView('setup')"><svg class="icon"><use href="#i-plus"/></svg><span>New research</span></button></div></div>
+      <p class="muted">Saved engagement profiles. Selecting one fills the New research form with its target and scope; it never starts testing on its own.</p>
+      <div id="programList" class="program-list muted">Loading program profiles…</div>
+    </section>
   </section>
 
   <section id="view-resources" class="view">
@@ -144,6 +164,22 @@
           <label>Authorized target<input id="target" placeholder="example.com, *.example.com, or http://127.0.0.1:5055"></label>
           <label>Additional scope (optional, one per line)<textarea id="scope" rows="2" placeholder="api.example.com&#10;*.example.net"></textarea></label>
           <label class="setup-wide">Research goals (optional, one per line)<textarea id="goals" rows="3" placeholder="Prioritize account service boundaries&#10;Validate SSO redirects, avoid transaction endpoints"></textarea></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Run settings</legend>
+        <p class="muted">Defaults come from how this console was launched. Change them here for this run only.</p>
+        <div class="setup-grid">
+          <label>Execution profile<select id="setExecution" title="A saved program keeps its own level"></select></label>
+          <label>Parallel workers<input id="setWorkers" type="number" min="1" max="16" step="1"></label>
+          <label>Max pages crawled<input id="setPages" type="number" min="1" max="2000" step="1"></label>
+          <label>Crawl depth<input id="setDepth" type="number" min="0" max="12" step="1"></label>
+          <label>Max queued intents<input id="setIntents" type="number" min="1" max="5000" step="1"></label>
+          <label>Max hosts<input id="setHosts" type="number" min="1" max="500" step="1"></label>
+          <label>Research rounds<input id="setRounds" type="number" min="0" max="40" step="1"></label>
+          <label>Per-task token budget<input id="setTaskTokens" type="number" min="1000" max="500000" step="500"></label>
+          <label>Total token budget<input id="setTotalTokens" type="number" min="1000" max="5000000" step="1000"></label>
+          <label class="check"><input id="setAdaptive" type="checkbox"> Adaptive model planning</label>
         </div>
       </fieldset>
       <fieldset>

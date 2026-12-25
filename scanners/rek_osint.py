@@ -812,9 +812,9 @@ if __name__ == "__main__":
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python3 rek_osint.py -d example.com --output-dir results/example.com
-  python3 rek_osint.py -d example.com --output-dir results/ --hunter-key YOUR_KEY --hibp-key YOUR_KEY
-  python3 rek_osint.py -d example.com --output-dir results/ --silent
+  python3 scanners/rek_osint.py -d example.com --output-dir results/example.com
+  python3 scanners/rek_osint.py -d example.com --output-dir results/ --hunter-key YOUR_KEY --hibp-key YOUR_KEY
+  python3 scanners/rek_osint.py -d example.com --output-dir results/ --silent
         """,
     )
     parser.add_argument("-d", "--domain",       required=True,  help="Target domain (e.g. example.com)")
@@ -831,7 +831,7 @@ Examples:
     hunter_key = args.hunter_key
     hibp_key = args.hibp_key
     if not hunter_key or not hibp_key:
-        conf_path = os.path.join(os.path.dirname(__file__), "config.conf")
+        conf_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.conf")
         if os.path.exists(conf_path):
             with open(conf_path) as cf:
                 for line in cf:

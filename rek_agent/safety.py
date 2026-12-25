@@ -18,7 +18,7 @@ from typing import Callable, Iterable, List, Optional
 from urllib.parse import urlsplit
 
 try:
-    from rek_scope import ScopeManager
+    from scanners.rek_scope import ScopeManager
 except Exception:  # pragma: no cover - keeps this module importable standalone
     ScopeManager = None  # type: ignore
 

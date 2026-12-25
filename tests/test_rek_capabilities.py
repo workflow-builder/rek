@@ -9,6 +9,7 @@ from pathlib import Path
 from rek_agent.artifacts import ArtifactStore
 from rek_agent.class_validation import ClassValidator
 from rek_agent.benchmark import run_benchmark
+from rek_agent.technology import fingerprint, guidance
 from rek_agent.http_client import ResearchHttpClient
 from rek_agent.web_methods import WebMethodEngine
 from rek_agent.safety import NoiseGovernor
@@ -170,6 +171,24 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(result["accuracy"], 1.0)
         self.assertEqual(len(result["cases"]), 7)
         self.assertIn("loopback", result["network"])
+
+
+class TechnologyTests(unittest.TestCase):
+    def test_stack_evidence_changes_research_guidance(self):
+        technologies = fingerprint(
+            {"Server": "cloudflare", "CF-Ray": "synthetic"},
+            "<html><script src='/_next/static/chunks/main.js'></script><div id='__NEXT_DATA__'></div></html>",
+            "https://example.com/app",
+        )
+        self.assertIn("nextjs", technologies)
+        self.assertIn("react", technologies)
+        self.assertIn("cloudflare", technologies)
+        advice = guidance(technologies)
+        self.assertTrue(any("source maps" in item for item in advice))
+        self.assertTrue(any("edge-403" in item for item in advice))
+        java = fingerprint({"Set-Cookie": "JSESSIONID=synthetic"}, "<form/>")
+        self.assertIn("java-spring", java)
+        self.assertTrue(any("controller/API" in item for item in guidance(java)))
 
 
 if __name__ == "__main__":

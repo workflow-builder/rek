@@ -61,6 +61,7 @@ class PageRecord:
     scripts: List[str] = field(default_factory=list)
     forms: List[dict] = field(default_factory=list)
     asset_id: Optional[int] = None
+    technologies: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -111,6 +112,7 @@ class ReconEngine:
         root_id = self.graph.add_asset(root_type, root_host, {"source": "recon"})
         app_id = self.graph.add_asset("app", start_url, {"source": "crawler"}, parent_id=root_id)
         queue = deque([(start_url, 0)])
+        app_technologies = set()
         seen = set()
         pages = []
         scripts = set()
@@ -132,9 +134,12 @@ class ReconEngine:
                 )
                 continue
             endpoints.add(response.final_url)
+            from .technology import fingerprint
+            technologies = fingerprint(response.headers, response.text, response.final_url)
+            app_technologies.update(technologies)
             endpoint_id = self.graph.add_asset(
                 "endpoint", response.final_url,
-                {"status": response.status, "method": "GET"}, parent_id=app_id,
+                {"status": response.status, "method": "GET", "technologies": technologies}, parent_id=app_id,
             )
             content_type = response.headers.get("Content-Type", response.headers.get("content-type", ""))
             title = ""
@@ -161,6 +166,7 @@ class ReconEngine:
             page = PageRecord(
                 response.final_url, response.status, title, response.evidence_id,
                 links=links, scripts=list(scripts), forms=forms, asset_id=endpoint_id,
+                technologies=technologies,
             )
             pages.append(page)
             self.graph.add_fact(
@@ -190,6 +196,12 @@ class ReconEngine:
                     )
         candidates.extend(script_findings)
         schema_url = urljoin(start_url, "/api/schema")
+        if app_technologies:
+            self.graph.add_asset("app", start_url, {"source": "crawler", "technologies": sorted(app_technologies)})
+            self.graph.add_fact(
+                f"Technology fingerprints for {start_url}: {', '.join(sorted(app_technologies))}",
+                source="technology-fingerprint", asset_id=app_id, agent_id=agent_id, task_id=task_id,
+            )
         if self._scoped(schema_url) and schema_url not in seen:
             try:
                 endpoints.update(self.parse_schema(schema_url, app_id, agent_id, task_id))

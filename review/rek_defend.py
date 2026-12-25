@@ -15,7 +15,7 @@ import time
 
 from rek_advisories import LEVELS, guidance, links_for, update_cache
 
-BRIDGE = Path(__file__).resolve().parent / "review" / "evaluate.cjs"
+BRIDGE = Path(__file__).resolve().parent / "evaluate.cjs"
 LIMIT = 4 * 1024 * 1024
 IMPACT = {"standard": 0, "important": 1, "essential": 2}
 

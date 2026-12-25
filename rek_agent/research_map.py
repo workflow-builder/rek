@@ -105,6 +105,7 @@ class ServiceMapper:
         seen_questions = set()
         for base, assets in grouped.items():
             deduped = {}
+            service_technologies = set()
             for asset in assets:
                 data = asset.get("data") or {}
                 if isinstance(data, str):
@@ -113,6 +114,7 @@ class ServiceMapper:
                         data = json.loads(data)
                     except ValueError:
                         data = {}
+                service_technologies.update(data.get("technologies", []))
                 methods = data.get("methods") or ([data["method"]] if data.get("method") else [])
                 if isinstance(methods, str):
                     methods = [methods]
@@ -131,6 +133,7 @@ class ServiceMapper:
             service = {
                 "origin": base, "asset_count": len(assets),
                 "route_count": len(endpoints), "endpoints": endpoints[:20],
+                "technologies": sorted(service_technologies),
             }
             services.append(service)
             for endpoint in endpoints[:12]:
@@ -175,9 +178,13 @@ class ServiceMapper:
                     })
         services.sort(key=lambda item: max((endpoint["value"] for endpoint in item["endpoints"]), default=0), reverse=True)
         hypotheses.sort(key=lambda item: item["research_value"], reverse=True)
+        from .technology import guidance
+        all_technologies = sorted({tech for service in services for tech in service["technologies"]})
         return {
             "services": services,
             "hypotheses": hypotheses[:40],
+            "technologies": all_technologies,
+            "technology_guidance": guidance(all_technologies),
             "generated_urls_excluded": True,
             "state_changing_routes_excluded": True,
         }

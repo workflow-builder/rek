@@ -11,15 +11,19 @@ import os
 import queue
 import re
 import secrets
+import shutil
+import sqlite3
 import threading
 import time
 import webbrowser
+from collections import Counter
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional
 from urllib.parse import urlencode, urlsplit
 
-from flask import Flask, Response, jsonify, request, send_file
+from flask import Flask, Response, g, jsonify, request, send_file
 
 from .browser import BrowserSession
 from .config import CONFIG_DIR
@@ -59,6 +63,8 @@ class Run:
 
 
 RUNS: Dict[str, Run] = {}
+_SESSION_LOCK = threading.Lock()
+_SESSION_USERS: Counter[str] = Counter()
 _DEFAULTS = {
     "profile": None,
     "scope": None,
@@ -165,10 +171,14 @@ def _run_agent(run: Run):
         run.events.put({"kind": "_end", "data": {}, "t": time.time()})
 
 
-def create_hunt(target: str, profile: Optional[EngagementProfile] = None) -> Run:
+def create_hunt(
+    target: str, profile: Optional[EngagementProfile] = None, overrides: Optional[dict] = None,
+) -> Run:
     profile = profile or _profile_for(target)
+    settings = {field: _DEFAULTS[field] for field in _ENGINE_FIELDS}
+    settings.update(overrides or {})
     planner = None
-    if _DEFAULTS["adaptive"]:
+    if settings["adaptive"]:
         from .planning import ModelPlanner
         try:
             configure_model({"profile": "auto"})
@@ -177,14 +187,7 @@ def create_hunt(target: str, profile: Optional[EngagementProfile] = None) -> Run
         planner = ModelPlanner()
     engine = ResearchEngine.create(
         profile, Path(CONFIG_DIR) / "runs",
-        EngineConfig(
-            workers=_DEFAULTS["workers"], max_pages=_DEFAULTS["max_pages"],
-            max_depth=_DEFAULTS["max_depth"], max_intents=_DEFAULTS["max_intents"],
-            adaptive=_DEFAULTS["adaptive"], max_hosts=_DEFAULTS["max_hosts"],
-            research_rounds=_DEFAULTS["research_rounds"], task_turns=_DEFAULTS["task_turns"],
-            task_tools=_DEFAULTS["task_tools"], task_tokens=_DEFAULTS["task_tokens"],
-            max_total_tokens=_DEFAULTS["max_total_tokens"],
-        ),
+        EngineConfig(**settings),
         planner=planner,
     )
     engine._new_run()
@@ -195,7 +198,7 @@ def create_hunt(target: str, profile: Optional[EngagementProfile] = None) -> Run
     return run
 
 
-def load_hunt(run_dir: str | Path) -> Run:
+def load_hunt(run_dir: str | Path, adaptive: Optional[bool] = None) -> Run:
     """Restore an existing durable run for inspection or operator resume."""
     path = Path(run_dir).expanduser().resolve()
     if path.name in RUNS:
@@ -219,6 +222,11 @@ def load_hunt(run_dir: str | Path) -> Run:
     for key in vars(engine_settings):
         if key in saved_config and isinstance(saved_config[key], type(getattr(engine_settings, key))):
             setattr(engine_settings, key, saved_config[key])
+    if adaptive is not None and adaptive != engine_settings.adaptive:
+        engine_settings.adaptive = bool(adaptive)
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(json.dumps(vars(engine_settings), indent=2), encoding="utf-8")
+        os.chmod(config_path, 0o600)
     engine = ResearchEngine(profile, path, engine_settings)
     if not config_path.is_file():
         retired = engine.queue.retire_queued_roles(engine.run_id, set(engine.METHOD_ROLES))
@@ -252,52 +260,119 @@ def load_hunt(run_dir: str | Path) -> Run:
     return run
 
 
+@app.before_request
+def track_session_use():
+    # A delete must not close a database under an in-flight request (including
+    # an open or resume). Otherwise, requests can still run concurrently.
+    run_id = (request.view_args or {}).get("run_id")
+    if run_id and request.endpoint != "delete_session":
+        with _SESSION_LOCK:
+            _SESSION_USERS[run_id] += 1
+            g.session_in_use = run_id
+
+
+@app.teardown_request
+def release_session_use(_error):
+    run_id = g.pop("session_in_use", None)
+    if run_id:
+        with _SESSION_LOCK:
+            _SESSION_USERS[run_id] -= 1
+            if not _SESSION_USERS[run_id]:
+                del _SESSION_USERS[run_id]
+
+
+def _delete_blocked(run: Optional[Run], state: str) -> str:
+    if state not in {"completed", "failed", "cancelled"} or (
+        run and (not run.done or (run.thread and run.thread.is_alive()))
+    ):
+        return "Only completed, failed or cancelled sessions can be deleted."
+    if run and run.browsers:
+        return "Close the session’s browser before deleting it."
+    return ""
+
+
 def session_catalog() -> list[dict]:
     sessions = []
     root = Path(CONFIG_DIR) / "runs"
     if not root.is_dir():
         return sessions
-    for path in root.iterdir():
-        if not path.is_dir() or not path.name.startswith("run-") or not (path / "profile.json").is_file():
-            continue
+    for entry in root.iterdir():
         try:
+            path = _run_path(entry.name)
             profile = EngagementProfile.from_file(path / "profile.json")
-            queue = DurableQueue(path / "control.db")
-            graph = KnowledgeGraph(path / "graph.db")
-            try:
+            with (
+                closing(DurableQueue(path / "control.db")) as queue,
+                closing(KnowledgeGraph(path / "graph.db")) as graph,
+            ):
                 control = queue.run_snapshot(path.name)
-                counts = queue.counts(path.name)
+                counts = control["intents"]
                 summary = graph.summary()
-            finally:
-                graph.close()
-                queue.close()
+            run = RUNS.get(path.name)
             sessions.append({
                 "run_id": path.name, "target": profile.target,
-                "status": RUNS[path.name].engine.status if path.name in RUNS and RUNS[path.name].engine else control["state"],
-                "done": RUNS[path.name].done if path.name in RUNS else control["state"] != "running",
+                "status": run.engine.status if run and run.engine else control["state"],
+                "done": run.done if run else control["state"] != "running",
+                "delete_blocked": _delete_blocked(run, control["state"]),
                 "updated": control["updated"], "tasks": counts,
                 "queued": counts.get("queued", 0) + counts.get("running", 0),
                 "assets": summary["assets"], "exchanges": summary["exchanges"],
                 "findings": summary["findings"], "findings_by_status": summary["findings_by_status"],
             })
-        except (OSError, ValueError):
+        except (OSError, ValueError, sqlite3.Error):
             continue
     return sorted(sessions, key=lambda item: item["updated"], reverse=True)
 
 
 def _run_path(run_id: str) -> Path:
-    import re
     if not re.fullmatch(r"run-[a-f0-9]{16}", run_id):
         raise ValueError("invalid run ID")
-    path = (Path(CONFIG_DIR) / "runs" / run_id).resolve()
-    if path.parent != (Path(CONFIG_DIR) / "runs").resolve() or not path.is_dir():
+    root = (Path(CONFIG_DIR) / "runs").resolve()
+    path = root / run_id
+    if path.is_symlink() or not path.is_dir() or path.resolve().parent != root:
         raise ValueError("unknown run")
+    for name in ("profile.json", "control.db", "graph.db"):
+        if (path / name).is_symlink() or not (path / name).is_file():
+            raise ValueError("unknown run")
     return path
 
 
 @app.get("/api/sessions")
 def sessions():
-    return jsonify({"items": session_catalog()})
+    with _SESSION_LOCK:
+        return jsonify({"items": session_catalog()})
+
+
+@app.delete("/api/sessions/<run_id>")
+def delete_session(run_id: str):
+    with _SESSION_LOCK:
+        if _SESSION_USERS[run_id]:
+            return jsonify({"error": "Session is busy. Try again in a moment."}), 409
+        try:
+            path = _run_path(run_id)
+            run = RUNS.get(run_id)
+            if run and Path(run.db).resolve() != path / "graph.db":
+                return jsonify({"error": "A different session with this ID is open."}), 409
+            # Check the saved state even if this console never opened the session.
+            uri = (path / "control.db").as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                row = db.execute("SELECT state FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if not row:
+                return jsonify({"error": "unknown run"}), 404
+            reason = _delete_blocked(run, row[0])
+            if reason:
+                return jsonify({"error": reason}), 409
+            if run:
+                if run.engine:
+                    run.engine.close()
+                RUNS.pop(run_id)
+                run.events.put({"kind": "_end", "data": {}, "t": time.time()})
+            shutil.rmtree(path)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 404
+        except (OSError, sqlite3.Error):
+            app.logger.exception("Could not delete session %s", run_id)
+            return jsonify({"error": "Could not delete the session. Check local file permissions."}), 500
+    return jsonify({"deleted": run_id})
 
 
 @app.post("/api/sessions/<run_id>/open")
@@ -370,6 +445,51 @@ def program(program_id: str):
         return jsonify({"error": str(exc)}), 404
 
 
+_ENGINE_FIELDS = (
+    "workers", "max_pages", "max_depth", "max_intents", "adaptive", "max_hosts",
+    "research_rounds", "task_turns", "task_tools", "task_tokens", "max_total_tokens",
+)
+# Editable per-run limits, each with an inclusive (low, high) bound.
+_SETTING_BOUNDS = {
+    "workers": (1, 16), "max_pages": (1, 2000), "max_depth": (0, 12),
+    "max_intents": (1, 5000), "max_hosts": (1, 500), "research_rounds": (0, 40),
+    "task_tokens": (1000, 500_000), "max_total_tokens": (1000, 5_000_000),
+}
+
+
+def _settings_payload() -> dict:
+    payload = {key: _DEFAULTS[key] for key in (*_SETTING_BOUNDS, "adaptive", "execution")}
+    payload["executions"] = [profile.value for profile in ExecutionProfile]
+    payload["bounds"] = {key: list(value) for key, value in _SETTING_BOUNDS.items()}
+    return payload
+
+
+def _engine_overrides(settings: dict) -> dict:
+    if not isinstance(settings, dict):
+        raise ValueError("settings must be an object")
+    overrides = {}
+    for key, (low, high) in _SETTING_BOUNDS.items():
+        value = settings.get(key)
+        if value in (None, ""):
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value:
+            raise ValueError(f"{key} must be a whole number")
+        if not low <= int(value) <= high:
+            raise ValueError(f"{key} must be between {low} and {high}")
+        overrides[key] = int(value)
+    adaptive = settings.get("adaptive")
+    if adaptive not in (None, ""):
+        if not isinstance(adaptive, bool):
+            raise ValueError("adaptive must be true or false")
+        overrides["adaptive"] = adaptive
+    return overrides
+
+
+@app.get("/api/settings")
+def run_settings():
+    return jsonify(_settings_payload())
+
+
 @app.get("/api/models")
 def models():
     return jsonify(model_status())
@@ -438,7 +558,18 @@ def start_hunt():
         if goals:
             profile.notes = (profile.notes + "\n\nOperator research direction:\n" + goals)[:12_000]
             profile.source = {**profile.source, "operator_goals": goals}
-        run = create_hunt(target or profile.target, profile=profile)
+        run_options = body.get("settings") or {}
+        overrides = _engine_overrides(run_options)
+        execution_choice = run_options.get("execution")
+        # A saved program defines its own authorized execution level; never raise it from the form.
+        if execution_choice not in (None, "") and not selected_program:
+            if execution_choice not in {profile.value for profile in ExecutionProfile}:
+                raise ValueError("unknown execution profile")
+            chosen = ExecutionProfile(execution_choice)
+            if chosen == ExecutionProfile.AUTHENTICATED and not profile.identities:
+                raise ValueError("authenticated execution requires a program with identities")
+            profile.execution = chosen
+        run = create_hunt(target or profile.target, profile=profile, overrides=overrides)
     except (ValueError, OSError) as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"run_id": run.run_id, "target": run.target}), 202
@@ -456,7 +587,7 @@ def events(run_id: str):
         return jsonify({"error": "unknown run"}), 404
 
     def stream():
-        while True:
+        while RUNS.get(run_id) is run:
             try:
                 event = run.events.get(timeout=30)
             except queue.Empty:
@@ -838,7 +969,7 @@ def main(argv=None):
     parser.add_argument("--max-intents", type=int, default=100)
     parser.add_argument("--max-hosts", type=int, default=25)
     parser.add_argument("--research-rounds", type=int, default=6)
-    parser.add_argument("--adaptive", dest="adaptive", action="store_true", default=True)
+    parser.add_argument("--adaptive", dest="adaptive", action="store_true", default=None)
     parser.add_argument("--no-adaptive", dest="adaptive", action="store_false")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=5050)
@@ -847,6 +978,9 @@ def main(argv=None):
     if args.host not in {"127.0.0.1", "localhost", "::1"}:
         parser.error("the hunt console only binds to loopback")
     token = secrets.token_urlsafe(32)
+    explicit_adaptive = args.adaptive
+    if args.adaptive is None:
+        args.adaptive = True
     _DEFAULTS.update(
         profile=args.profile, scope=args.scope, out_scope=args.out_scope,
         execution=args.execution, workers=args.workers, max_pages=args.max_pages,
@@ -855,7 +989,7 @@ def main(argv=None):
         research_rounds=args.research_rounds, token=token,
     )
     url = f"http://{args.host}:{args.port}/?" + urlencode({"token": token})
-    restored = load_hunt(args.resume) if args.resume else None
+    restored = load_hunt(args.resume, adaptive=explicit_adaptive) if args.resume else None
     if restored:
         url += "&" + urlencode({"run": restored.run_id})
     print(f"REK hunt console: {url}")

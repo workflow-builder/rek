@@ -540,8 +540,8 @@ if __name__ == "__main__":
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python3 rek_ai_scanner.py --input results/example.com/hosts-alive.txt --urls results/example.com/urls.txt --output results/example.com/ai-scan.csv
-  python3 rek_ai_scanner.py --input hosts.txt --output ai-scan.csv --silent
+  python3 scanners/rek_ai_scanner.py --input results/example.com/hosts-alive.txt --urls results/example.com/urls.txt --output results/example.com/ai-scan.csv
+  python3 scanners/rek_ai_scanner.py --input hosts.txt --output ai-scan.csv --silent
         """,
     )
     parser.add_argument("--input",   "-i", required=True,  help="Path to hosts-alive.txt")

@@ -28,6 +28,11 @@ def _rek_console_python():
 
 _rek_console_python()
 
+# Scanner, notebook and maintenance modules live in their own folders.
+import os.path
+for _folder in ("review", "notebook", "scanners"):
+    sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), _folder))
+
 # With no arguments, launch the autonomous local research console. The legacy
 # interactive scanner menu remains available through --interactive.
 if __name__ == "__main__" and len(sys.argv) == 1:
@@ -1183,7 +1188,7 @@ class ReconTool:
             print(
                 colored("1. ", "green") +
                 colored("Subdomain Enumeration", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("-d", "cyan") + " xyz.com " +
                 colored("-w", "cyan") + " subdomains.txt " +
                 colored("--dir-wordlist", "cyan") + " common.txt " +
@@ -1194,7 +1199,7 @@ class ReconTool:
             print(
                 colored("2. ", "green") +
                 colored("HTTP Status Checking", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("--input", "cyan") + " results.txt " +
                 colored("-o", "cyan") + " http_results.csv " +
                 colored("-t", "cyan") + " 15 " +
@@ -1203,7 +1208,7 @@ class ReconTool:
             print(
                 colored("3. ", "green") +
                 colored("Directory Scanning", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("--input", "cyan") + " http_results.csv " +
                 colored("--status", "cyan") + " 200,301 " +
                 colored("--dir-wordlist", "cyan") + " common.txt " +
@@ -1225,7 +1230,7 @@ class ReconTool:
             print(
                 colored("1. ", "green") +
                 colored("Search by Domain", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("--email-domain", "cyan") + " xyz.com " +
                 colored("-o", "cyan") + " email_results.csv " +
                 colored("--token", "cyan") + " ghp_xxx " +
@@ -1235,7 +1240,7 @@ class ReconTool:
             print(
                 colored("2. ", "green") +
                 colored("Search by Username or Organization", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("--org", "cyan") + " microsoft " +
                 colored("-o", "cyan") + " email_results.csv " +
                 colored("--token", "cyan") + " ghp_xxx " +
@@ -1660,7 +1665,7 @@ class ReconTool:
         print(colored("Example commands:", "yellow"))
         print(
             colored("  Subdomain Enumeration: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 rek.py ", "green") +
             colored("-d", "cyan") + " xyz.com " +
             colored("-w", "cyan") + " subdomains.txt " +
             colored("-t", "cyan") + " 15 " +
@@ -1671,7 +1676,7 @@ class ReconTool:
         )
         print(
             colored("  HTTP Status Checking: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 rek.py ", "green") +
             colored("--input", "cyan") + " results.txt " +
             colored("-o", "cyan") + " http_results.csv " +
             colored("-t", "cyan") + " 15 " +
@@ -1679,7 +1684,7 @@ class ReconTool:
         )
         print(
             colored("  Directory Scanning: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 rek.py ", "green") +
             colored("--input", "cyan") + " http_results.csv " +
             colored("--status", "cyan") + " 200,301 " +
             colored("--dir-wordlist", "cyan") + " common.txt " +
@@ -1689,7 +1694,7 @@ class ReconTool:
         )
         print(
             colored("  Email Search: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 rek.py ", "green") +
             colored("--email-domain", "cyan") + " xyz.com " +
             colored("-o", "cyan") + " email_results.csv " +
             colored("--token", "cyan") + " ghp_xxx " +

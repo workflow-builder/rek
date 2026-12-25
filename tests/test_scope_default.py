@@ -1,5 +1,9 @@
 """Regression tests for deny-by-default authorization (synthetic names, no networking)."""
 import unittest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scanners"))
 from rek_scope import ScopeManager
 
 class ScopeDefaultTests(unittest.TestCase):

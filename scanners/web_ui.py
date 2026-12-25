@@ -12,7 +12,7 @@ A self-contained Flask application that wraps the REK toolkit with:
   - LLM assistant chat interface
 
 Run:
-    python3 web_ui.py [--port 8080] [--host 0.0.0.0]
+    python3 scanners/web_ui.py [--port 8080] [--host 0.0.0.0]
 
 Dependencies (already in requirements.txt):
     pip install flask
@@ -56,7 +56,7 @@ except ImportError:
     print("Flask is required. Install it with:  pip install flask")
     sys.exit(1)
 
-ROOT_DIR = Path(__file__).resolve().parent
+ROOT_DIR = Path(__file__).resolve().parents[1]
 RUNS_DIR = ROOT_DIR / "ui_runs"
 LOGS_DIR = RUNS_DIR / "logs"
 STATE_FILE = RUNS_DIR / "jobs.json"
@@ -3050,9 +3050,9 @@ _TOOL_CMD_TEMPLATES = {
     "py-params":   "[ -f {O}/hosts-alive.txt ] && python3 rek.py --param-discovery --input {O}/hosts-alive.txt {F}",
     "py-github":   "python3 rek.py --github-dork -d {D} {F}",
     "py-asn":      "python3 rek.py --asn-recon -d {D} {F}",
-    "py-aivuln":  "python3 rek_ai_scanner.py --input {O}/hosts-alive.txt --urls {O}/urls.txt --output {O}/ai-scan.csv {F}",
-    "py-osint":   "python3 rek_osint.py -d {D} --output-dir {O} {F}",
-    "py-triage":  "python3 rek_ai_triage.py --result-dir {O} --output {O}/triage-report.json {F}",
+    "py-aivuln":  "python3 scanners/rek_ai_scanner.py --input {O}/hosts-alive.txt --urls {O}/urls.txt --output {O}/ai-scan.csv {F}",
+    "py-osint":   "python3 scanners/rek_osint.py -d {D} --output-dir {O} {F}",
+    "py-triage":  "python3 scanners/rek_ai_triage.py --result-dir {O} --output {O}/triage-report.json {F}",
 }
 
 

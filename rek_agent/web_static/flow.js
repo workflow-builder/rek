@@ -148,7 +148,9 @@ const Flow = (() => {
     const box = (title, text) => `<span class="role-icon">${icon('target')}</span><span class="role-text"><b>${title}</b><span class="goal-text">${esc(text)}</span></span>`;
     const editor = index => `<form class="role goal goal-editor" data-goal-form><label for="goalText">${index < goals.length ? 'Edit goal' : 'New goal'}</label><textarea id="goalText" rows="3" maxlength="4000" placeholder="Prioritize SSO redirect validation">${esc(goals[index] || '')}</textarea><div class="goal-actions"><button class="primary">Save goal</button><button type="button" data-goal-cancel>Cancel</button>${index < goals.length ? '<button type="button" class="danger" data-goal-remove>Remove</button>' : ''}</div><p id="goalError" class="meta" role="alert"></p></form>`;
     const stopped = state.done && state.status === 'cancelled';
-    const note = stopped ? 'This run was stopped. Goals cannot change it.' : state.done ? 'Used if you resume this run.' : 'Used from the next planning round.';
+    const note = stopped ? 'This run was stopped. Goals cannot change it.'
+      : state.done ? 'This session has ended. Saving a goal adds it to the session notes. It won’t start a run.'
+      : 'Goals guide future planning. Saving one won’t start a separate task.';
     const html = `<div class="role goal">${box('Main goal', 'Research ' + (state.target || 'the target'))}</div>`
       + goals.map((goal, index) => goalEdit === index ? editor(index) : `<button class="role goal" data-goal="${index}" title="${esc(goal)}"${stopped ? ' disabled' : ''}>${box('Custom goal', goal)}</button>`).join('')
       + (goalEdit === goals.length ? editor(goals.length) : editable && !stopped ? `<button class="role more" data-goal="${goals.length}">${icon('plus')}Add goal</button>` : '')

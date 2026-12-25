@@ -292,6 +292,103 @@ class AutonomousEngineTests(unittest.TestCase):
         self.assertEqual(len(rejected), 2)
         engine.close()
 
+    def test_adaptive_planner_accepts_observed_deterministic_roles_and_rejects_invented_values(self):
+        lab_base = self.base
+
+        class Planner:
+            def propose(self, engine):
+                return [
+                    {
+                        "role": "autonomous-researcher", "skill": "web-app-mapping",
+                        "goal": {
+                            "url": lab_base + "/vuln/redirect?next=https://attacker.invalid/",
+                            "parameter": "next",
+                            "objective": "Test whether the observed next parameter controls an external redirect.",
+                            "hypothesis": "The next parameter accepts an attacker-controlled external destination.",
+                        },
+                        "rationale": "Recon observed the next query parameter on this exact redirect route.",
+                    },
+                    {
+                        "role": "redirect-reviewer", "skill": "client-side-security",
+                        "goal": {"url": lab_base + "/vuln/redirect", "parameter": "next"},
+                        "rationale": "Recon observed the next query parameter on this exact redirect route.",
+                    },
+                    {
+                        "role": "cors-reviewer", "skill": "api-recon",
+                        "goal": {"url": lab_base + "/vuln/cors"},
+                        "rationale": "Observed script traffic calls the CORS endpoint with browser fetches.",
+                    },
+                ]
+
+        engine = ResearchEngine.create(self.profile, self.tmp.name, EngineConfig(workers=1, adaptive=True), planner=Planner())
+        engine._new_run()
+        engine.graph.add_asset(
+            "endpoint", lab_base + "/vuln/redirect?next=/",
+            {"source": "crawler", "methods": ["GET"], "parameters": ["next"]},
+        )
+        engine.graph.add_asset(
+            "endpoint", lab_base + "/vuln/cors",
+            {"source": "crawler", "methods": ["GET"]},
+        )
+        self.assertEqual(engine._adaptive_plan(), 2)
+        roles = {task["role"] for task in engine.graph.list_tasks()}
+        self.assertEqual(roles, {"redirect-reviewer", "cors-reviewer"})
+        rejected = [event for event in engine.graph.list_events() if event["kind"] == "planner_rejected"]
+        self.assertEqual(len(rejected), 1)
+        self.assertIn("value was not observed", rejected[0]["data"])
+        engine.close()
+
+    def test_adaptive_planner_rejects_fabricated_paths_generic_hypotheses_and_unbacked_challengers(self):
+        lab_base = self.base
+
+        class Planner:
+            def propose(self, engine):
+                return [
+                    {
+                        "role": "autonomous-researcher", "skill": "web-app-mapping",
+                        "goal": {
+                            "url": lab_base + "/membership/nonexistent",
+                            "objective": "Verify arbitrary route handling",
+                            "hypothesis": "This endpoint returns 404 when accessing non-existent routes.",
+                        },
+                        "rationale": "A JavaScript route was observed in the bundle.",
+                    },
+                    {
+                        "role": "autonomous-researcher", "skill": "web-app-mapping",
+                        "goal": {
+                            "url": lab_base + "/vuln/cors",
+                            "objective": "Verify unauthenticated access to the CORS endpoint",
+                            "hypothesis": "This endpoint returns 403 Forbidden when accessed without authentication.",
+                        },
+                        "rationale": "Observed script traffic calls the CORS endpoint with browser fetches.",
+                    },
+                    {
+                        "role": "evidence-challenger", "skill": "finding-evidence",
+                        "goal": {
+                            "url": lab_base + "/vuln/cors",
+                            "objective": "Identify sensitive data in the public CORS response",
+                            "hypothesis": "This endpoint exposes credentials or tenant-specific secrets.",
+                        },
+                        "rationale": "Observed script traffic calls the CORS endpoint with browser fetches.",
+                    },
+                ]
+
+        engine = ResearchEngine.create(self.profile, self.tmp.name, EngineConfig(workers=1, adaptive=True), planner=Planner())
+        engine._new_run()
+        engine.graph.add_asset(
+            "endpoint", lab_base + "/vuln/cors",
+            {"source": "crawler", "methods": ["GET"]},
+        )
+        self.assertEqual(engine._adaptive_plan(), 0)
+        self.assertEqual(engine.graph.list_tasks(), [])
+        rejected = [event["data"] for event in engine.graph.list_events() if event["kind"] == "planner_rejected"]
+        self.assertEqual(len(rejected), 3)
+        reasons = " ".join(rejected)
+        self.assertIn("observed endpoint or application route", reasons)
+        self.assertIn("expected status behavior", reasons)
+        self.assertIn("finding_id or competition_group", reasons)
+        engine.close()
+
     def test_javascript_analysis_feeds_service_map_without_spraying(self):
         engine = ResearchEngine.create(self.profile, self.tmp.name, EngineConfig(workers=1))
         engine._new_run()

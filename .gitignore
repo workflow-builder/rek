@@ -37,12 +37,14 @@ workspace.sqlite-*
 session-map*.html
 session-map*.json
 sessions.json
-!session_map/preview.png
+!notebook/session_map/preview.png
 presence.sqlite
 presence.sqlite-*
 
 # Keep the synthetic previews, exclude local review exports
 !docs/review.png
+!docs/console.png
+!docs/resource-graph.png
 rek-workspace*.json
 rek-decisions*.json
 /demo-workspace.json
