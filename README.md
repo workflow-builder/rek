@@ -10,6 +10,13 @@ This branch is a modified Cross-Platform edition that features Python scripts fo
 
 **Authors:** Jayresearcher, NarutoX, Ninja, jackb898
 
+## Review existing issues
+
+`python3 rek.py defend --demo` runs a fictional maintenance queue with Python 3.10+ and Node.js 22+. No scanner dependencies or network access are required. Add `--checks review/example-checks.json` to see a failed rerun reopen a case.
+
+The command ranks work by business impact, reconciles check evidence, remembers decisions in an optional SQLite file and can retrieve published fixes for linked advisory IDs. The offline browser workspace shares its review rules. It is an experimental maintainer tool, not an autonomous vulnerability-discovery or release-authorization system.
+
+[Defend CLI](docs/defend.md) · [Workspace format](docs/review.md) · [ARTEX comparison](docs/comparison.md) · [Evaluation plan](docs/plan.md) · [Original toolkit guide](docs/legacy-guide.md)
 
 ## 🤖 LLM Assistant (Local + Remote)
 
@@ -35,6 +42,24 @@ Run `python3 rek.py` and select **REK LLM Assistant** from the main menu to:
 1. Ask with local model
 2. Ask with remote API
 3. Save/update default provider/model/URLs (not credentials)
+
+## 🧭 Experimental adaptive agent
+
+The `rek_agent` package now provides durable, resumable multi-agent research runs with real host/Docker execution, web reconnaissance, executable web/API methodologies, encrypted evidence artifacts, exact request replay, browser automation and takeover, engagement profiles, deduplication, and a mission-control dashboard. Optional model planning is additive; the deterministic local evaluation needs no API key.
+
+**Start with the [local evaluation guide](docs/local-evaluation.md).** It starts a synthetic vulnerable lab and verifies recon, IDOR, CORS, SQL error differentials, reflection, redirects, JavaScript secrets, replay, browser capture, reports, and resume.
+
+```bash
+python3 rek.py hunt --profile labs/local-profile.json                # lab + mission control
+python3 rek.py hunt --profile labs/local-profile.json --no-dashboard # terminal mode
+python3 rek.py hunt example.com                                     # authorized exact-host profile
+python3 rek.py hunt example.com --scope scope.txt                   # explicit published-program scope
+python3 rek.py hunt --resume ~/.rek/runs/<run-id> --no-dashboard    # resume durable run
+```
+
+Target-only runs use the target as an exact-host allowlist; use `'*.example.com'` only when the program authorizes that wildcard. Candidates and `needs_review` findings require independent operator verification. The standalone research notebook remains offline and does not execute the agent.
+
+See the [autonomous architecture and engineering gates](docs/autonomous.md) and the [full master plan](docs/autonomous-master-plan.md) for future capability tracks.
 
 ## 🚀 Automated Playbook System
 
@@ -110,7 +135,7 @@ python ./playbook/install-script.py
 
 ## 🖥️ Local Research Workspace
 
-The standalone [research workspace](RESEARCH_WORKSPACE.md) provides a private evidence notebook, manual review, local report previews, and a desktop dashboard. It does not run scans or send reports. See the guide for setup, validation and the limitations of the new review interface.
+The standalone [research workspace](RESEARCH_WORKSPACE.md) provides a private evidence notebook, manual review, local report previews, and a desktop dashboard. It does not run scans or send reports. Choose **Live map** in the desktop dashboard or run `python3 research_sessions.py --live` to see open notebook windows, recent commands and shared files on one page. New sessions appear automatically. See the [session monitor guide](RESEARCH_WORKSPACE.md#session-monitor) for local privacy settings and snapshots.
 
 ## 📋 Playbook Architecture Wireframe
 

@@ -1,6 +1,50 @@
 # Rek main driver 
 # Python Cross-Platform Edition by jackb898
 
+import sys
+
+
+def _rek_console_python():
+    """Use the project-local console environment without changing system Python."""
+    from pathlib import Path
+    import os
+
+    root = Path(__file__).resolve().parent
+    candidate = root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    console_command = len(sys.argv) == 1 or sys.argv[1:2] and sys.argv[1] in {"agent", "hunt"}
+    if candidate.is_file() and Path(sys.prefix).resolve() != (root / ".venv").resolve():
+        os.execv(str(candidate), [str(candidate), str(Path(__file__).resolve()), *sys.argv[1:]])
+    if console_command:
+        try:
+            import flask  # noqa: F401
+            import requests  # noqa: F401
+            import cryptography  # noqa: F401
+        except ModuleNotFoundError as exc:
+            raise SystemExit(
+                "The REK console environment is missing. Run: "
+                "python3 -m venv .venv && .venv/bin/pip install -r requirements-console.txt"
+            ) from exc
+
+
+_rek_console_python()
+
+# With no arguments, launch the autonomous local research console. The legacy
+# interactive scanner menu remains available through --interactive.
+if __name__ == "__main__" and len(sys.argv) == 1:
+    from rek_agent.web import main as console_main
+    raise SystemExit(console_main(["--adaptive"]))
+
+# The local maintenance command runs without the optional scanner dependencies.
+if __name__ == "__main__" and sys.argv[1:2] == ["defend"]:
+    from rek_defend import main as defend_main
+    raise SystemExit(defend_main(sys.argv[2:]))
+
+# Agent commands share the lightweight entry point without loading legacy scanners.
+if __name__ == "__main__" and sys.argv[1:2] and sys.argv[1] in ("agent", "hunt"):
+    from rek_agent.cli import main as agent_main
+    arguments = sys.argv[2:] if sys.argv[1] == "agent" else sys.argv[1:]
+    raise SystemExit(agent_main(arguments))
+
 import warnings
 from urllib3.exceptions import NotOpenSSLWarning
 warnings.filterwarnings("ignore", category=NotOpenSSLWarning)
@@ -14,7 +58,6 @@ import os
 import json
 from typing import List, Set, Dict
 from urllib.parse import urlparse
-import sys
 import time
 import re
 from termcolor import colored
@@ -2156,8 +2199,11 @@ General Options:
     -h, --help               Show this help message
 
 EXAMPLES:
-    # Interactive mode
+    # Autonomous local research console (target, model and agent activity)
     python3 rek.py
+
+    # Legacy interactive scanner menu
+    python3 rek.py --interactive
 
     # Subdomain enumeration
     python3 rek.py -d example.com -w wordlists/subdomains.txt --token ghp_xxx
@@ -2186,6 +2232,7 @@ For more information, visit: https://github.com/your-repo/rek-toolkit
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="rek - Recon Tool for bug bounty hunting", add_help=False)
+    parser.add_argument('--interactive', action='store_true', help="Use the legacy interactive scanner menu instead of the research console")
     parser.add_argument('-h', '--help', action='store_true', help="Show detailed help message")
     parser.add_argument('-d', '--domain', help="Domain for subdomain enumeration (e.g., xyz.com)")
     parser.add_argument('--email-domain', help="Domain for email search (e.g., xyz.com)")

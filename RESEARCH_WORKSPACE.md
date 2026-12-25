@@ -35,6 +35,49 @@ Use `python3 research_review.py check ./example-review` for offline document qua
 
 An optional editorial helper supports a manually pasted, sanitized public-safe report summary via standard input. It only sends that summary to the local Ollama endpoint after explicit confirmation, with no proxy or redirect. It returns fixed writing-quality flags, not testing instructions, technical findings or model-generated prose. It cannot access the workspace, run commands, change evidence, or approve findings. See `python3 research_review.py editorial --help` for the options. Ollama and a local model must be installed separately; no model download or provider connection is attempted by REK. This interface is separate from the existing REK assistant.
 
+## Session monitor
+
+Choose **Live map** in the desktop dashboard, or start both with `python3 research_dashboard.py --live`. You can also launch it independently from the checkout with the following command. It uses the Python standard library.
+
+```sh
+python3 research_sessions.py --live
+```
+
+The browser opens a read-only page on `127.0.0.1` with a private, per-launch URL. Keep that URL private. The page polls once a second while visible. Closing the desktop window that launched the map or pressing Ctrl+C in the terminal stops the listener. A restart creates a new URL. Use `--no-browser` to print the URL without opening a tab.
+
+- Open or create notebooks in the updated desktop app, or use `research_workspace.py` under the same user account. Reopen any windows started before this update. The live map starts empty if nothing is registered. No snapshot, import or directory search is required.
+- Each **Open** notebook has a row. Select it to see its individual desktop windows, current views, file numbers and latest saved activity. Multiple windows on one notebook share counts. Windows send a heartbeat every three seconds and expire after 15 seconds without one. A view describes what is on screen. The event stream shows saved actions.
+- **Recent** shows the last successful CLI command for five minutes. To keep a particular notebook visible even when closed, optionally run `python3 research_sessions.py --live notebook-a notebook-b`. These **Pinned** notebooks also update when their contents change.
+- **Linked sessions** shows other notebooks containing matching sanitized files. For instance, if two windows show F001, their files have identical sanitized contents. Select a linked row to inspect the other notebook. Choose **Shared only** to isolate common files. The scope control on **Event stream** switches both lower panels between all sessions and the selected one. Pause freezes the browser view.
+- The desktop app and workspace CLI keep a private local registry at `~/.rek-notebooks/presence.sqlite`. It records notebook paths, random window IDs, task labels, selected evidence IDs and timestamps. Expired rows are removed on the next registry access. Set `REK_SESSION_HOME` to a private directory for a separate group of notebooks, using the same setting in the app and monitor. Set it to `off` to disable registration and live mode. The listener only starts when you request the live map.
+
+### Offline demo and snapshots
+
+Open [the interactive map](session_map/index.html) directly from the checkout for a three-minute fictional replay. Demo and snapshot pages work offline without a listener.
+
+![Session monitor with six fictional notebooks](session_map/preview.png)
+
+- In the desktop dashboard, open a notebook and choose **Save map**. Add other notebooks when prompted, save a new private HTML file and open it locally. This standalone snapshot needs no companion files.
+- For a snapshot from the terminal, run the first example below. For automatic updates, use the second example in a separate terminal. Substitute your existing private notebook directories and a new output path outside your repository.
+
+```sh
+python3 research_sessions.py notebook-a notebook-b --output session-map.html
+python3 research_sessions.py notebook-a notebook-b --output sessions.json --watch 3
+```
+
+For the second example, open the local map and choose **Open data** to select `sessions.json`. A browser exposing the local file picker API checks the selected file every two seconds. If you see **Snapshot**, reopen the file to see changes. **Watching file** follows updates while the page is visible. The UTC clock shows the timestamp of the latest snapshot. Stop the terminal reader with Ctrl+C. Refreshing the page opens the original demo or embedded snapshot again.
+
+### Read the map
+
+- In snapshot and demo modes, a session represents a selected notebook. The latest recorded action comes from its audit history. **Active** means activity in the five minutes before the snapshot. **Waiting** means older activity with drafts remaining. **Reviewed** means every file has reviewed observations and no drafts. Other inactive sessions are **Idle**. These labels do not indicate running processes.
+- The file count includes each notebook's copy. Unique and shared counts use matching sanitized contents, including matches across differently named files. The map bundles dense connections. File IDs are stable during one watcher run. A shared file shows matching contents only, with no assumption about who sent data to whom.
+- Each file flows through its format to one review state. Uncited files have no observations. Any unreviewed observation keeps the file in review. The ring and top percentage count individual observations. The percentages inside the flow count file copies. Shared-only mode narrows the map while the top totals and session details retain their full scope.
+- Session bars show events over the last 40 minutes. The activity chart shows recorded imports, drafts and reviews in one-minute buckets or two-minute buckets for the hour view. Each notebook contributes its latest 5,000 events at most. The reader accepts up to 24 notebooks with 10,000 files each and caps the snapshot at 12 MiB.
+
+The reader opens registered and explicitly selected notebooks in read-only mode. Local outputs include notebook names, file types, anonymous file numbers, counts and event times. They omit evidence bodies, filenames, full fingerprints, observations, authorization notes and directory paths. Keep both formats private. The monitor cannot initiate jobs, approve observations or contact external services.
+
+Run `python3 -m unittest -v test_research_sessions test_research_live` to test the reader, exports, discovery and local server. The server test needs permission to bind a temporary loopback port.
+
 ## Legacy API hardening
 
 The existing API now binds to loopback by default, refuses non-loopback starts, rejects external clients and browser-origin requests, and requires a separately provisioned local bearer token (`REK_LOCAL_API_TOKEN`, at least 32 characters). Generate and store a strong random token privately in your normal secret manager; never put it in commits, logs or example files. Existing unauthenticated API clients and browser integrations will need updating; the new dashboard uses no API. No scanner endpoint behavior is expanded. Do not expose the legacy API through a proxy.
@@ -52,7 +95,7 @@ The benchmark uses only invented documentation records; report timing is a basel
 
 ## Implementation status and limits
 
-The standalone workspace, desktop interface, report integrity checks, local-only editorial adapter, synthetic benchmark, and API/scope restrictions constitute the current review branch. The desktop display and live local model require platform-specific validation. Existing full REK tool and playbook regression tests are separate and must be completed before merging. No new target discovery, autonomous testing, exploit execution, adaptive offensive workflows, or external disclosure automation is supplied. Go/Rust and a separate web-service rewrite are deferred pending evidence of a bottleneck.
+The standalone workspace, desktop interface, report integrity checks, local-only editorial adapter, synthetic benchmark, and API/scope restrictions constitute the current review branch. The desktop display and live local model require platform-specific validation. Existing full REK tool and playbook regression tests are separate and must be completed before merging. The separate experimental `rek_agent` package does not change this notebook's no-execution boundary; it is not yet full ARTEX parity and supplies no autonomous exploitation or external disclosure automation. Go/Rust and a separate web-service rewrite are deferred pending evidence of a bottleneck.
 
 ## Existing LLM configuration migration
 

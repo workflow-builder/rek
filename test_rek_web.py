@@ -1,0 +1,186 @@
+"""Offline contract tests for the local swarm console."""
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from rek_agent.cli import build_parser
+from rek_agent.graph import KnowledgeGraph
+from rek_agent.engine import ResearchEngine
+from rek_agent.programs import EngagementProfile
+from rek_agent import web
+
+
+class WebContractTests(unittest.TestCase):
+    def setUp(self):
+        self.defaults = dict(web._DEFAULTS)
+        self.runs = dict(web.RUNS)
+        web.RUNS.clear()
+        web._DEFAULTS.update(token="test-token-with-at-least-32-characters", scope=None, out_scope=None)
+        web.app.config.update(TESTING=True)
+        self.client = web.app.test_client()
+        self.headers = {"X-REK-Token": web._DEFAULTS["token"], "Host": "127.0.0.1:5050"}
+
+    def tearDown(self):
+        web.RUNS.clear()
+        web.RUNS.update(self.runs)
+        web._DEFAULTS.clear()
+        web._DEFAULTS.update(self.defaults)
+
+    def test_per_launch_token_and_loopback_host_are_required(self):
+        self.assertEqual(self.client.get("/", headers={"Host": "127.0.0.1"}).status_code, 403)
+        self.assertEqual(self.client.get("/", headers={**self.headers, "Host": "untrusted.invalid"}).status_code, 403)
+        response = self.client.get("/", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Agent swarm", response.data)
+
+    def test_page_assets_are_served_and_unknown_assets_are_not(self):
+        page = self.client.get("/", headers=self.headers).get_data(as_text=True)
+        for name in ("style.css", "flow.js", "app.js"):
+            self.assertIn(f"/static/{name}", page)
+            response = self.client.get(f"/static/{name}", headers={"Host": "127.0.0.1"})
+            self.assertEqual(response.status_code, 200, name)
+        self.assertEqual(self.client.get("/static/web.py", headers=self.headers).status_code, 404)
+
+    def test_target_is_the_only_required_hunt_input(self):
+        run = web.Run("run-synthetic", "example.com", "unused.db")
+        with patch.object(web, "create_hunt", return_value=run) as create:
+            response = self.client.post("/api/hunts", json={"target": "example.com"}, headers=self.headers)
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.get_json()["run_id"], "run-synthetic")
+        create.assert_called_once_with("example.com")
+        self.assertEqual(self.client.post("/api/hunts", json={}, headers=self.headers).status_code, 400)
+
+    def test_start_rejects_invalid_scope_without_starting_work(self):
+        with patch.object(web, "create_hunt", side_effect=ValueError("scope required")):
+            response = self.client.post("/api/hunts", json={"target": "invalid"}, headers=self.headers)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("scope required", response.get_json()["error"])
+
+    def test_state_stop_and_human_finding_review(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "web.db"
+            graph = KnowledgeGraph(path)
+            asset = graph.add_asset("root_domain", "example.com")
+            finding = graph.add_finding("Synthetic candidate", "low", evidence="fixture", asset_id=asset)
+            with patch("rek_agent.graph.time.time", return_value=1234.5):
+                graph.record_exchange("http", "example.com", {"url": "https://example.com"}, {"status": 200}, task_id="task-1")
+            graph.close()
+            run = web.Run("run-review", "example.com", str(path))
+            web.RUNS[run.run_id] = run
+
+            state = self.client.get(f"/api/agent/{run.run_id}/state", headers=self.headers)
+            self.assertEqual(state.status_code, 200)
+            self.assertEqual(state.get_json()["findings"][0]["status"], "candidate")
+            self.assertEqual(state.get_json()["activity"], [["task-1", 1234.5]])
+
+            rejected = self.client.post(
+                f"/api/agent/{run.run_id}/findings/{finding}", json={"status": "invalid"}, headers=self.headers,
+            )
+            self.assertEqual(rejected.status_code, 400)
+            reviewed = self.client.post(
+                f"/api/agent/{run.run_id}/findings/{finding}",
+                json={"status": "verified", "note": "reproduced in synthetic fixture"}, headers=self.headers,
+            )
+            self.assertEqual(reviewed.status_code, 200)
+            self.assertEqual(reviewed.get_json()["verification"], "verified")
+
+            stopped = self.client.post(f"/api/agent/{run.run_id}/stop", headers=self.headers)
+            self.assertEqual(stopped.status_code, 200)
+            self.assertTrue(run.stop_requested)
+
+    def test_skill_catalog_and_report_are_available(self):
+        response = self.client.get("/api/skills", headers=self.headers)
+        names = {item["name"] for item in response.get_json()}
+        self.assertIn("attack-surface-mapping", names)
+        self.assertIn("finding-evidence", names)
+        run = web.Run("run-report", "example.com", "unused.db")
+        web.RUNS[run.run_id] = run
+        report = self.client.get(f"/api/agent/{run.run_id}/report", headers=self.headers)
+        self.assertEqual(report.status_code, 200)
+        self.assertEqual(report.get_json()["status"], "starting")
+    def test_existing_run_can_be_restored_after_console_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            engine = ResearchEngine.create(EngagementProfile.for_target("example.com"), directory)
+            engine._new_run()
+            engine._queue_intent("reporter", "research-report", {"format": "json+markdown"})
+            engine._drain()
+            engine.queue.finish(engine.run_id)
+            run_dir = engine.run_dir
+            run_id = engine.run_id
+            engine.close()
+
+            restored = web.load_hunt(run_dir)
+            self.addCleanup(restored.engine.close)
+            self.assertTrue(restored.done)
+            response = self.client.get(f"/api/agent/{run_id}/state", headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            state = response.get_json()
+            self.assertEqual(state["run_id"], run_id)
+            self.assertEqual(state["target"], "example.com")
+            self.assertTrue(state["done"])
+            resumed = self.client.post(f"/api/agent/{run_id}/resume", headers=self.headers)
+            self.assertEqual(resumed.status_code, 200)
+            self.assertEqual(resumed.get_json()["queued"], 0)
+            restored.thread.join(timeout=5)
+            self.assertFalse(restored.thread.is_alive())
+            tasks = restored.engine.graph.list_tasks()
+            self.assertEqual(sum(task["role"] == "reporter" for task in tasks), 1)
+            self.assertEqual(len({(task["role"], task["skill"], task["goal"]) for task in tasks}), len(tasks))
+    def test_saved_sessions_are_listed_and_reopened(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(web, "CONFIG_DIR", Path(directory)):
+            engine = ResearchEngine.create(EngagementProfile.for_target("example.com"), Path(directory) / "runs")
+            engine._new_run()
+            run_id = engine.run_id
+            engine.queue.finish(run_id)
+            engine.close()
+
+            response = self.client.get("/api/sessions", headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            item = next(item for item in response.get_json()["items"] if item["run_id"] == run_id)
+            self.assertEqual(item["target"], "example.com")
+            self.assertEqual(item["queued"], 0)
+            opened = self.client.post(f"/api/sessions/{run_id}/open", headers=self.headers)
+            self.assertEqual(opened.status_code, 200)
+            self.assertEqual(opened.get_json()["run_id"], run_id)
+            web.RUNS[run_id].engine.close()
+
+
+class HuntCliTests(unittest.TestCase):
+    def test_target_only_parser_defaults_to_dashboard_and_safe_workers(self):
+        args = build_parser().parse_args(["hunt", "example.com"])
+        self.assertEqual(args.target, "example.com")
+        self.assertTrue(args.dashboard)
+        self.assertEqual(args.autonomy, "turbo")
+        self.assertEqual(args.workers, 3)
+        args = build_parser().parse_args(["hunt", "example.com", "--no-dashboard"])
+        self.assertFalse(args.dashboard)
+
+    def test_profile_execution_and_resume_parser(self):
+        args = build_parser().parse_args([
+            "hunt", "--profile", "labs/local-profile.json", "--execution", "comprehensive",
+            "--rate", "25", "--max-pages", "10", "--max-depth", "2", "--adaptive",
+        ])
+        self.assertIsNone(args.target)
+        self.assertEqual(args.profile, "labs/local-profile.json")
+        self.assertEqual(args.rate, 25)
+        self.assertEqual(args.max_pages, 10)
+        self.assertTrue(args.adaptive)
+        resumed = build_parser().parse_args(["hunt", "--resume", "/private/run-directory"])
+        self.assertEqual(resumed.resume, "/private/run-directory")
+
+    def test_rek_main_exposes_hunt_without_legacy_scanner_imports(self):
+        root = Path(__file__).resolve().parent
+        result = subprocess.run(
+            [sys.executable, str(root / "rek.py"), "hunt", "--help"],
+            text=True, capture_output=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("authorized exact host", result.stdout)
+        self.assertIn("--no-dashboard", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

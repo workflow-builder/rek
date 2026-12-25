@@ -11,6 +11,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from research_presence import completed
+
 MAX_FILE = 256 * 1024
 MAX_NOTE = 16 * 1024
 ALLOWED = {".txt", ".md", ".json", ".csv", ".log"}
@@ -199,6 +201,7 @@ def main(argv=None):
         if a.command == "init":
             with Workspace.create(a.workspace, a.name, a.authorization):
                 print("Workspace created")
+            completed(a.workspace, a.command)
             return 0
         with Workspace(a.workspace) as w:
             if a.command == "import":
@@ -219,6 +222,7 @@ def main(argv=None):
             else:
                 result = w.export()
             print(json.dumps(result, ensure_ascii=True, indent=2))
+        completed(a.workspace, a.command)
         return 0
     except (ValueError, OSError, sqlite3.Error) as err:
         print(f"Workspace error: {err}", file=sys.stderr)

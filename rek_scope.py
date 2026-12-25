@@ -107,7 +107,7 @@ class ScopeManager:
             (self.out_of_scope, self._compiled_out, self._out_cidrs),
         ]:
             for entry in entry_list:
-                entry = entry.strip().lstrip('*.')
+                entry = entry.strip()
 
                 # CIDR notation
                 try:
@@ -117,16 +117,18 @@ class ScopeManager:
                 except ValueError:
                     pass
 
-                # URL - extract hostname
+                # URL - match the hostname, not credentials, port or path.
                 if '://' in entry:
                     try:
-                        entry = urlparse(entry).netloc or entry
+                        entry = urlparse(entry).hostname or entry
                     except Exception:
                         pass
 
-                # Wildcard domain: *.example.com -> regex
+                # Wildcard domain: *.example.com matches the apex and any
+                # subdomain, anchored on a dot boundary so notexample.com does
+                # NOT match *.example.com.
                 if entry.startswith('*.'):
-                    pattern = r'(?:.*\.)?' + re.escape(entry[2:]) + r'$'
+                    pattern = r'(?:^|\.)' + re.escape(entry[2:]) + r'$'
                 else:
                     pattern = r'^' + re.escape(entry) + r'$'
 
@@ -139,13 +141,15 @@ class ScopeManager:
         """Check if a domain/IP matches against compiled patterns and CIDRs."""
         domain = domain.strip().lower()
 
-        # Strip scheme/port if present
-        if '://' in domain:
+        # Strip scheme/port without destroying bare or bracketed IPv6 addresses.
+        try:
+            ipaddress.ip_address(domain)
+        except ValueError:
             try:
-                domain = urlparse(domain).hostname or domain
+                parsed = urlparse(domain if '://' in domain else '//' + domain)
+                domain = (parsed.hostname or domain).strip('[]')
             except Exception:
                 pass
-        domain = domain.split(':')[0]  # Remove port
 
         # Check IP/CIDR
         try:

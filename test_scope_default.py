@@ -19,5 +19,21 @@ class ScopeDefaultTests(unittest.TestCase):
         scope.add_scope("demo.invalid", in_scope=False)
         self.assertFalse(scope.is_in_scope("demo.invalid"))
 
+    def test_scoped_url_ignores_port_and_path(self):
+        scope = ScopeManager(silent=True)
+        scope.add_scope("https://demo.invalid:8443/start")
+        self.assertTrue(scope.is_in_scope("demo.invalid"))
+        self.assertTrue(scope.is_in_scope("https://demo.invalid:9443/other"))
+        self.assertFalse(scope.is_in_scope("other.invalid"))
+
+    def test_ipv6_exact_and_cidr(self):
+        scope = ScopeManager(silent=True)
+        scope.add_scope("::1")
+        scope.add_scope("2001:db8::/32")
+        self.assertTrue(scope.is_in_scope("::1"))
+        self.assertTrue(scope.is_in_scope("[::1]:8080"))
+        self.assertTrue(scope.is_in_scope("2001:db8::1"))
+        self.assertFalse(scope.is_in_scope("2001:db9::1"))
+
 if __name__ == "__main__":
     unittest.main()
