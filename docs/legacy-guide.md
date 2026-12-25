@@ -96,6 +96,7 @@ For Linux:
 ```bash
 # Make playbook executable
 chmod +x playbook/rek-playbook-v1.sh
+export RECON_TOOLKIT_DIR="$PWD"
 
 # Run basic reconnaissance
 ./playbook/rek-playbook-v1.sh -d example.com
@@ -116,7 +117,7 @@ python ./playbook/rek-playbook-v1.py -d example.com
 python ./playbook/rek-playbook-v1.py -d example.com -t 200 --chaos-key YOUR_KEY --github-token YOUR_TOKEN
 
 # Skip specific phases
-python ./playbook/rek-playbook-v1.sh -d example.com --skip-portscan --skip-jsanalysis
+python ./playbook/rek-playbook-v1.py -d example.com --skip-portscan --skip-jsanalysis
 ```
 #### Manual Installation
 For Linux:
@@ -568,7 +569,7 @@ Optional:
   --silent                  Run in silent mode (minimal output)
 
 Example:
-python3 rek.py -d example.com -w wordlists/subdomains.txt --token ghp_xxx -t 15 -c 100
+python3 rek.py -d example.com -w wordlists/subdomains-top5000.txt --token ghp_xxx -t 15 -c 100
 ```
 
 #### HTTP Status Checking Parameters
@@ -610,7 +611,7 @@ Optional:
 
 Examples:
 python3 rek.py --input http_results.csv --status 200,301,403 --depth 3
-python3 rek.py --url https://example.com --dir-wordlist wordlists/common.txt
+python3 rek.py --url https://example.com --dir-wordlist wordlists/common-paths.txt
 ```
 
 #### Email Search Parameters

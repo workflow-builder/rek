@@ -50,6 +50,17 @@ if __name__ == "__main__" and sys.argv[1:2] and sys.argv[1] in ("agent", "hunt")
     arguments = sys.argv[2:] if sys.argv[1] == "agent" else sys.argv[1:]
     raise SystemExit(agent_main(arguments))
 
+# The recon scanners need more packages than the console does.
+if __name__ == "__main__":
+    from importlib.util import find_spec
+    _missing = [name for name in ("urllib3", "dns", "httpx", "pandas", "termcolor", "requests", "bs4", "selenium",
+                                  "Wappalyzer", "tldextract", "aiohttp") if find_spec(name) is None]
+    if _missing:
+        raise SystemExit(
+            f"The REK scanners need more packages (missing: {', '.join(_missing)}).\n"
+            f"Run: {sys.executable} -m pip install -r requirements.txt"
+        )
+
 import warnings
 from urllib3.exceptions import NotOpenSSLWarning
 warnings.filterwarnings("ignore", category=NotOpenSSLWarning)
@@ -295,7 +306,9 @@ class SubdomainScanner:
 
         async def check_subdomain(subdomain: str):
             async with semaphore:
-                target = f"{subdomain}.{domain}"
+                # Entries may be bare labels or names that already include the domain
+                full_name = subdomain == domain or subdomain.endswith(f".{domain}")
+                target = subdomain if full_name else f"{subdomain}.{domain}"
                 try:
                     answers = resolver.resolve(target, 'A')
                     for rdata in answers:
@@ -1425,8 +1438,7 @@ class ReconTool:
         script_dir = os.path.dirname(os.path.abspath(__file__))
         playbook_dir = os.path.join(script_dir, "playbook")
         playbook_path = os.path.join(playbook_dir, playbook_script)
-        base = playbook_script.replace('rek-playbook', '').replace('.sh', '')
-        ext = '.py' if platform.system() == 'Windows' else '.sh'
+        base = playbook_script.replace('rek-playbook', '')
         install_script = os.path.join(playbook_dir, f"install-script{base}")
         tools_dir = os.path.join(script_dir, "tools")
         config_path = os.path.join(script_dir, "config.conf")
@@ -1521,13 +1533,7 @@ class ReconTool:
             return "llm"
         if args.email_domain or args.email_username or args.org:
             return "email"
-        if args.domain and not getattr(args, 'cloud_recon', False) and not getattr(args, 'github_dork', False) and not getattr(args, 'asn_recon', False):
-            return "subdomain"
-        if args.input and args.output and not args.status and not args.url:
-            return "http"
-        if (args.input and args.status) or args.url:
-            return "directory"
-        # Advanced tasks
+        # Explicit scanner flags win over the generic -d and --input tasks
         if getattr(args, 'cloud_recon', False):
             return "cloud_recon"
         if getattr(args, 'takeover', False):
@@ -1546,6 +1552,12 @@ class ReconTool:
             return "monitor"
         if getattr(args, 'start_api', False):
             return "start_api"
+        if args.domain:
+            return "subdomain"
+        if args.input and args.output and not args.status and not args.url:
+            return "http"
+        if (args.input and args.status) or args.url:
+            return "directory"
         return None
 
     def has_valid_args(self):
@@ -2211,7 +2223,7 @@ EXAMPLES:
     python3 rek.py --interactive
 
     # Subdomain enumeration
-    python3 rek.py -d example.com -w wordlists/subdomains.txt --token ghp_xxx
+    python3 rek.py -d example.com -w wordlists/subdomains-top5000.txt --token ghp_xxx
 
     # HTTP status checking
     python3 rek.py --input results.txt -o http_results.csv -t 15 -c 100
