@@ -54,6 +54,7 @@
 
 <nav class="tabs" aria-label="Mission control">
   <button class="tab active" aria-current="page" data-view="home" onclick="showView('home')">Overview</button>
+  <button class="tab" data-view="resources" onclick="showView('resources')">Resource graph</button>
   <button class="tab" data-view="findings" onclick="showView('findings')">Findings <b id="findingCount" class="nav-count">0</b></button>
   <button class="tab" data-view="overview" onclick="showView('overview')">Agents</button>
   <button class="tab" data-view="interactions" onclick="showView('interactions')">Timeline</button>
@@ -66,6 +67,10 @@
 
 <main>
   <section id="view-home" class="view active">
+    <section class="panel program-panel">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-target"/></svg>Target programs</h2><button class="text-button" onclick="loadPrograms(true)">Refresh programs</button></div>
+      <div id="programList" class="program-list muted">Loading program profiles…</div>
+    </section>
     <section class="panel sessions-panel">
       <div class="section-head"><h2><svg class="icon"><use href="#i-database"/></svg>Research sessions</h2><button class="text-button" onclick="loadSessions(true)">Refresh sessions</button></div>
       <div id="currentSession" class="current-session muted">No session open. Your previous runs will remain available here.</div>
@@ -82,8 +87,11 @@
       <section class="panel">
         <div class="section-head"><h2><svg class="icon"><use href="#i-flow"/></svg>Research flow</h2><div id="flowLegend" class="legend"></div></div>
         <div id="flowMap" class="flow-map">
-          <svg id="flowWires" aria-hidden="true"></svg>
-          <div id="flowRoles" class="flow-roles" role="group" aria-label="Agent roles"></div>
+          <svg id="flowWires" class="wires" aria-hidden="true"></svg>
+          <div class="flow-side">
+            <div id="flowGoals" class="flow-goals" role="group" aria-label="Research goals"></div>
+            <div id="flowRoles" class="flow-roles" role="group" aria-label="Agent roles"></div>
+          </div>
           <div id="flowTasks" class="flow-tasks"></div>
         </div>
       </section>
@@ -100,15 +108,42 @@
     </div>
   </section>
 
+  <section id="view-resources" class="view">
+    <section class="panel">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-map"/></svg>Resource graph</h2><div id="resourceScope" class="head-actions"></div></div>
+      <div id="resourceMap" class="flow-map">
+        <svg id="resourceWires" class="wires" aria-hidden="true"></svg>
+        <div class="flow-side">
+          <div id="resourceTarget" class="flow-goals"></div>
+          <div id="resourceHosts" class="flow-roles" role="group" aria-label="Hosts"><p class="muted">Open or start a research session to see its resources.</p></div>
+        </div>
+        <div id="resourceNodes" class="flow-tasks"></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="section-head"><h2 id="resourceTitle">Details</h2><span id="resourceCount" class="meta"></span></div>
+      <div id="resourceItems" class="scroll tall"></div>
+    </section>
+  </section>
+
   <section id="view-setup" class="view">
     <section class="panel setup-panel">
       <div class="section-head"><h2><svg class="icon"><use href="#i-sliders"/></svg>New research</h2><span id="modelStatus" class="meta">Detecting model…</span></div>
+      <fieldset>
+        <legend>Target program</legend>
+        <p class="muted">Choose a saved program or use a custom target. Selection only fills the form; it does not start testing.</p>
+        <div class="setup-grid">
+          <label>Program<select id="programSelect" onchange="selectProgram()"><option value="">Custom target…</option></select></label>
+          <div id="programSummary" class="program-summary muted">No program selected.</div>
+        </div>
+      </fieldset>
       <fieldset>
         <legend>Scope</legend>
         <p class="muted">Only enter targets you are authorized to test.</p>
         <div class="setup-grid">
           <label>Authorized target<input id="target" placeholder="example.com, *.example.com, or http://127.0.0.1:5055"></label>
           <label>Additional scope (optional, one per line)<textarea id="scope" rows="2" placeholder="api.example.com&#10;*.example.net"></textarea></label>
+          <label class="setup-wide">Research goals (optional, one per line)<textarea id="goals" rows="3" placeholder="Prioritize account service boundaries&#10;Validate SSO redirects, avoid transaction endpoints"></textarea></label>
         </div>
       </fieldset>
       <fieldset>
@@ -184,6 +219,7 @@
 <footer><span>Evidence stays local. REK never submits reports automatically.</span><span id="flowHint"></span></footer>
 <div id="chartTip" class="chart-tip" hidden></div>
 <script src="/static/flow.js"></script>
+<script src="/static/resources.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

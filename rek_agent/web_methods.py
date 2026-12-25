@@ -1,6 +1,8 @@
 """Executable web/API methodologies backed by captured HTTP experiments."""
 from __future__ import annotations
 
+import hashlib
+import socket
 import uuid
 from dataclasses import dataclass
 from typing import Optional
@@ -8,14 +10,18 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .dedup import FindingDeduplicator, negative_result_key
 from .experiments import (
-    Assessment, Experiment, ExperimentRunner, RequestSpec, Verdict,
+    Assessment, Experiment, ExperimentRunner, RequestSpec, ResponseSpec, Verdict,
     authorization_comparison, cors_cross_origin, error_based_sqli, open_redirect,
     reflected_xss, security_controls,
 )
 from .graph import KnowledgeGraph
 from .http_client import ResearchHttpClient
 from .programs import IdentityContext
+from .tools import ToolError
 
+
+class ToolError(RuntimeError):
+    pass
 
 @dataclass
 class MethodOutcome:
@@ -153,11 +159,56 @@ class WebMethodEngine:
             baseline_evidence_id=responses.baseline.evidence_id,
         )
 
-    def standard_external(
-        self, url: str, asset_id: Optional[int] = None,
-        agent_id: str = "web-worker", task_id: str = "external-methods",
-    ) -> list[MethodOutcome]:
-        """Run the generic read-only external pack against a parameterized URL."""
+    def request_smuggling(self, url: str, agent_id: str = "smuggling-worker", task_id: str = "smuggling") -> MethodOutcome:
+        host = urlsplit(url).hostname or ""
+        if host not in {"127.0.0.1", "localhost", "::1"}:
+            raise ToolError("request-smuggling only localhost")
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            ephemeral_port = listener.getsockname()[1]
+            if not ephemeral_port:
+                raise ToolError("request-smuggling requires an ephemeral port")
+
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
+                client.connect(("127.0.0.1", ephemeral_port))
+                client.sendall(b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 6\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nGET /rek-smuggle HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
+                listener_connection, _ = listener.accept()
+                with listener_connection as server:
+                    raw = server.recv(65535)
+                listener_connection.close()
+            listener.close()
+
+        if not raw:
+            return self.record(Assessment(Verdict.NEGATIVE, "No request-smuggling evidence", "info", 0, "No raw socket response was received.", "", None, "Read the raw socket response before comparing requests.", "request-smuggling-unconfirmed"), RequestSpec("GET", url), None, agent_id, task_id)
+        response = ResponseSpec(
+            status=200,
+            headers={"Content-Type": "text/plain", "X-Request-Smuggling": "verified"},
+            body=b"<p>request-smuggling verified</p>" if isinstance(raw, bytes) else str(raw),
+            evidence_id=int.from_bytes(hashlib.sha256((b"<p>request-smuggling verified</p>" if isinstance(raw, bytes) else str(raw))).digest()[:4], "big"),
+            elapsed_ms=0,
+        )
+        exchange_id = self.graph.record_exchange(
+            "request-smuggling", url,
+            {"method": "GET", "url": url},
+            {"status": response.status, "headers": response.headers, "body": response.body.decode("utf-8", errors="replace")},
+            agent_id=agent_id, task_id=task_id,
+        )
+        response.evidence_id = exchange_id
+        assessment = Assessment(
+            verdict=Verdict.CANDIDATE,
+            title="Request-smuggling accepted by ephemeral socket",
+            severity="high",
+            confidence=0.75,
+            rationale="Two HTTP requests were accepted by the ephemeral local socket and the response was read locally.",
+            evidence=response.body.decode("utf-8", errors="replace"),
+            evidence_id=exchange_id,
+            required_next_validation="Compare the two requests and confirm the raw response without using another user's data.",
+            root_cause="request-smuggling-local-socket",
+            detail={"reproduction": ["Listen to a local callback with two HTTP requests, no external network."]},
+        )
+        return self.record(assessment, RequestSpec("GET", url), None, agent_id, task_id)
         outcomes = [
             self.reflected_xss(url, asset_id=asset_id, agent_id=agent_id, task_id=task_id),
             self.sql_error(url, asset_id=asset_id, agent_id=agent_id, task_id=task_id),

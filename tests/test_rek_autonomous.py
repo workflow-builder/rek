@@ -18,7 +18,8 @@ from rek_agent.model_runtime import configure
 from rek_agent.programs import EngagementProfile, ExecutionProfile, RatePolicy
 from rek_agent.providers import LLMResponse
 from rek_agent.recon import ReconResult
-from rek_agent.safety import BudgetExceeded, NoiseGovernor
+from rek_agent.safety import ApprovalGate, Budget, BudgetExceeded, NoiseGovernor
+from rek_agent.tools import RunContext, build_default_registry
 
 
 class ScriptClient:
@@ -110,7 +111,7 @@ class AutonomousEngineTests(unittest.TestCase):
                     return []
                 return [{
                     "role": "autonomous-researcher", "skill": "web-app-mapping",
-                    "goal": {"url": "http://127.0.0.1", "objective": "Investigate the observed route."},
+                    "goal": {"url": "http://127.0.0.1", "objective": "Investigate the observed route.", "hypothesis": "The observed route has an attacker-influenced redirect boundary."},
                     "rationale": "A concrete route requires a focused hypothesis.", "priority": 8,
                 }]
 
@@ -260,6 +261,7 @@ class AutonomousEngineTests(unittest.TestCase):
         self.assertIn("competition", kinds)
         self.assertIn("validation", kinds)
         self.assertTrue(any(task["role"] == "autonomous-researcher" and task["status"] == "completed" for task in report["tasks"]))
+        self.assertFalse({task["role"] for task in report["tasks"]} & engine.METHOD_ROLES)
         self.assertTrue(any(item["verdict"] == "reproduced" for item in report["experiments"]))
         self.assertGreater(report["summary"]["hypotheses"], 0)
         self.assertFalse(any(task["status"] == "failed" for task in report["tasks"]))
@@ -269,6 +271,55 @@ class AutonomousEngineTests(unittest.TestCase):
         ]
         self.assertTrue(redirect_assets)
         self.assertTrue(any(item["state"] == "tested" for item in redirect_assets))
+        engine.close()
+
+    def test_adaptive_planner_rejects_checklists_and_generic_objectives(self):
+        lab_base = self.base
+
+        class Planner:
+            def propose(self, engine):
+                return [
+                    {"role": "xss-reviewer", "skill": "client-side-security", "goal": {"url": lab_base + "/vuln/search"}, "rationale": "Checklist probe"},
+                    {"role": "autonomous-researcher", "skill": "web-app-mapping", "goal": {"url": lab_base + "/vuln/search", "objective": "Investigate this endpoint without a clear hypothesis."}, "rationale": "Generic objective"},
+                ]
+
+        engine = ResearchEngine.create(self.profile, self.tmp.name, EngineConfig(workers=1, adaptive=True), planner=Planner())
+        engine._new_run()
+        engine.graph.add_asset("app", self.base, {"source": "test"})
+        self.assertEqual(engine._adaptive_plan(), 0)
+        self.assertEqual(engine.graph.list_tasks(), [])
+        rejected = [event for event in engine.graph.list_events() if event["kind"] == "planner_rejected"]
+        self.assertEqual(len(rejected), 2)
+        engine.close()
+
+    def test_javascript_analysis_feeds_service_map_without_spraying(self):
+        engine = ResearchEngine.create(self.profile, self.tmp.name, EngineConfig(workers=1))
+        engine._new_run()
+        registry = build_default_registry()
+        ctx = RunContext(
+            graph=engine.graph, scope=engine.scope, approval=ApprovalGate(mode="turbo"),
+            budget=Budget(max_tool_calls=10), workdir=self.tmp.name,
+            governor=engine.governor, research_http=engine.http, web_methods=engine.methods,
+        )
+        result = engine._tool_payload(registry.dispatch(
+            "analyze_javascript", {"url": self.base + "/static/app.js"}, ctx,
+        ))
+        self.assertEqual(result["credential_shaped_pattern_families"], 1)
+        self.assertTrue(any("/vuln/users/2" in item["url"] for item in result["endpoints"]))
+        engine.graph.add_asset(
+            "endpoint", self.base + "/en/az?orderBy=rek<xss12345>",
+            {"source": "experiment", "methods": ["GET"]},
+        )
+        engine.graph.add_asset(
+            "endpoint", self.base + "/v1/blw/send-code",
+            {"source": "javascript", "methods": ["POST"]},
+        )
+        service_map = engine._service_map_data()
+        all_endpoints = [item for service in service_map["services"] for item in service["endpoints"]]
+        self.assertFalse(any("rek<xss" in item["url"] for item in all_endpoints))
+        self.assertFalse(any("send-code" in item["statement"] for item in service_map["hypotheses"]))
+        self.assertTrue(any(item["kind"] == "authorization-boundary" for item in service_map["hypotheses"]))
+        self.assertEqual(engine.graph.summary()["findings"], 0)
         engine.close()
 
     def test_negative_experiment_is_not_repeated(self):

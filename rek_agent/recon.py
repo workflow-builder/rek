@@ -7,7 +7,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import List, Optional
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import parse_qsl, urldefrag, urljoin, urlsplit
 
 from .graph import KnowledgeGraph
 from .http_client import HttpRequest, ResearchHttpClient
@@ -210,11 +210,44 @@ class ReconEngine:
             match.group(1) for match in ABSOLUTE_URL_PATTERN.finditer(text or "")
             if ENDPOINT_HINTS.search(urlsplit(match.group(1)).path)
         )
+        observed = []
         for value in candidates:
             endpoint = urljoin(base_url, value)
-            if self._scoped(endpoint) and not SKIP_EXTENSIONS.search(endpoint):
-                endpoints.add(endpoint)
-                self.graph.add_asset("endpoint", endpoint, {"source": "javascript"}, parent_id=app_id)
+            if not self._scoped(endpoint) or SKIP_EXTENSIONS.search(endpoint):
+                continue
+            endpoints.add(endpoint)
+            index = (text or "").find(value)
+            window = (text or "")[max(0, index - 400):index + len(value) + 400] if index >= 0 else ""
+            methods = {
+                match.group(1).upper()
+                for match in re.finditer(r"(?i)method\s*:\s*[\"'](get|post|put|patch|delete|options|head)[\"']", window)
+            }
+            if "fetch(" in window and not methods:
+                methods.add("GET")
+            base_host = urlsplit(base_url).hostname
+            endpoint_host = urlsplit(endpoint).hostname
+            parent_id = app_id
+            source = "javascript"
+            if endpoint_host and endpoint_host != base_host:
+                service_origin = f"{urlsplit(endpoint).scheme}://{urlsplit(endpoint).netloc}"
+                parent_id = self.graph.add_asset(
+                    "service", service_origin, {"source": "javascript-service"}, parent_id=app_id,
+                )
+                source = "javascript-service"
+            query_parameters = sorted({key for key, _ in parse_qsl(urlsplit(endpoint).query, keep_blank_values=True)})
+            asset_id = self.graph.add_asset(
+                "endpoint", endpoint,
+                {
+                    "source": source, "methods": sorted(methods),
+                    "parameters": query_parameters, "service_host": endpoint_host,
+                },
+                parent_id=parent_id,
+            )
+            observed.append({
+                "asset_id": asset_id, "url": endpoint, "methods": sorted(methods),
+                "parameters": query_parameters, "source": source,
+            })
+        return observed
 
     def analyze_javascript(self, url: str, app_id: Optional[int], agent_id: str, task_id: str) -> List[int]:
         response = self.http.request(HttpRequest("GET", url), agent_id=agent_id, task_id=task_id)
@@ -258,7 +291,7 @@ class ReconEngine:
                     continue
                 endpoints.add(endpoint)
                 self.graph.add_asset(
-                    "endpoint", endpoint, {"method": method.upper(), "source": "openapi"},
+                    "endpoint", endpoint, {"method": method.upper(), "methods": [method.upper()], "source": "openapi"},
                     parent_id=app_id,
                 )
         return endpoints

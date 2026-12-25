@@ -252,6 +252,20 @@ class DurableQueue:
             self.db.commit()
             return state
 
+    def retire_queued_roles(self, run_id: str, roles: set[str]) -> int:
+        """Cancel unstarted legacy work without changing completed evidence."""
+        if not roles:
+            return 0
+        placeholders = ",".join("?" for _ in roles)
+        with self._lock:
+            cur = self.db.execute(
+                f"UPDATE intents SET state='cancelled',lease_owner='',lease_expires=0,updated=? "
+                f"WHERE run_id=? AND state='queued' AND role IN ({placeholders})",
+                (time.time(), run_id, *sorted(roles)),
+            )
+            self.db.commit()
+            return cur.rowcount
+
     def pause(self, run_id: str) -> None:
         self._run_state(run_id, "paused")
 

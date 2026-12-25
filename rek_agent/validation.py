@@ -50,8 +50,9 @@ def _parameter_value(url: str, predicate) -> Optional[str]:
 
 
 class CandidateValidator:
-    def __init__(self, http: ResearchHttpClient):
+    def __init__(self, http: ResearchHttpClient, browser_factory=None):
         self.http = http
+        self.browser_factory = browser_factory
 
     def _execute(self, request: dict, url: Optional[str] = None, headers: Optional[dict] = None):
         response = self.http.request(HttpRequest(
@@ -125,6 +126,13 @@ class CandidateValidator:
         test = self._execute(request)
         baseline = self._execute(request, url=baseline_url)
         result = reflected_xss(baseline, test, canary)
+        if self.browser_factory and result.verdict.value == "candidate":
+            from .browser_validation import BrowserProofValidator
+            browser_request = dict(request)
+            browser_request["_response_body"] = test.text
+            return BrowserProofValidator(self.browser_factory).reflected_xss(
+                finding, browser_request, baseline.evidence_id, test.evidence_id,
+            )
         reproduced = result.verdict.value == "candidate"
         return ValidationResult(
             "reproduced" if reproduced else result.verdict.value,

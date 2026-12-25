@@ -8,6 +8,7 @@ without installing a scanner toolchain.
 from __future__ import annotations
 
 import json
+import re
 import socket
 import subprocess
 from dataclasses import dataclass, field
@@ -36,6 +37,8 @@ class RunContext:
     default_asset_id: Optional[int] = None
     allow_experiments: bool = True
     method_allowed: Callable[[str], bool] = lambda method: True
+    execution_gateway: Optional[object] = None
+    research_context: Optional[object] = None
 
 
 @dataclass
@@ -49,6 +52,7 @@ class Tool:
     autonomous: bool = True
     autonomous_when: Optional[Callable[[dict], bool]] = None
     target_extractor: Optional[Callable[[dict], List[str]]] = None
+    scope_freeform: bool = True
 
 
 class ToolError(RuntimeError):
@@ -91,7 +95,13 @@ class ToolRegistry:
                     "content": "SCOPE DENIED: active tools require an explicit positive allowlist.",
                     "is_error": True, "decided_by": "gate",
                 }
-            bad = set(ctx.scope.check(json.dumps(args)))
+            serialized_args = json.dumps(args)
+            if tool.target_extractor:
+                # Explicit extractors validate request destinations. Remove embedded
+                # absolute URLs before scanning free text so /static/app.js or a
+                # redirect parameter is not mistaken for a second request target.
+                serialized_args = re.sub(r"https?://[^\s<>\"']+", "", serialized_args)
+            bad = set(ctx.scope.check(serialized_args)) if tool.scope_freeform else set()
             if tool.target_extractor:
                 try:
                     bad.update(ctx.scope.check_targets(tool.target_extractor(args)))
@@ -491,6 +501,111 @@ def _h_web_experiment(args: dict, ctx: RunContext) -> str:
     }, indent=2)
 
 
+def _h_service_map(args: dict, ctx: RunContext) -> str:
+    from .research_map import ServiceMapper
+
+    result = ServiceMapper(ctx.graph).build()
+    requested = args.get("origin")
+    if requested:
+        result["services"] = [item for item in result["services"] if item["origin"] == requested]
+        result["hypotheses"] = [item for item in result["hypotheses"] if item["service"] == requested]
+    result["services"] = result["services"][:20]
+    result["hypotheses"] = result["hypotheses"][:30]
+    return json.dumps(result, indent=2)
+
+
+def _h_js_analysis(args: dict, ctx: RunContext) -> str:
+    if ctx.research_http is None:
+        raise ToolError("JavaScript evidence capture is unavailable in this worker")
+    from .http_client import HttpRequest
+    from .recon import ReconEngine, SECRET_PATTERNS, SKIP_EXTENSIONS, urldefrag, urljoin, urlsplit
+
+    url = _http_target(args)[0]
+    response = ctx.research_http.request(
+        HttpRequest("GET", url, timeout=20, follow_redirects=False, max_body=4 * 1024 * 1024),
+        agent_id=ctx.agent_id, task_id=ctx.task_id,
+    )
+    parts = urlsplit(response.final_url)
+    app_id = ctx.graph.add_asset("app", f"{parts.scheme}://{parts.netloc}", {"source": "javascript-analysis"})
+    observed = ReconEngine(ctx.graph, ctx.research_http)._extract_js_endpoints(
+        response.text, response.final_url, app_id, set(),
+    )
+    source_map = ""
+    match = re.search(r"(?m)//[#@]\s*sourceMappingURL=([^\s]+)", response.text)
+    if match:
+        candidate = urldefrag(urljoin(response.final_url, match.group(1)))[0]
+        if not SKIP_EXTENSIONS.search(candidate) or candidate.endswith(".map"):
+            source_map = candidate
+    credential_patterns = sum(
+        1 for pattern in SECRET_PATTERNS if pattern.search(response.text)
+    )
+    return json.dumps({
+        "url": response.final_url, "status": response.status, "evidence_id": response.evidence_id,
+        "source_map_url": source_map, "endpoints": observed[:100],
+        "endpoint_count": len(observed), "credential_shaped_pattern_families": credential_patterns,
+        "note": (
+            "Routes and service metadata are untrusted observations. Credential-shaped pattern counts "
+            "require local ownership and sensitivity review; no secret value is returned or used."
+        ),
+    }, indent=2)
+
+
+def _h_write_script(args: dict, ctx: RunContext) -> str:
+    if ctx.execution_gateway is None:
+        raise ToolError("offline script execution is unavailable in this worker")
+    result = ctx.execution_gateway.write_script(args.get("name", ""), args.get("source", ""))
+    ctx.graph.log_event("offline_script_written", result, agent_id=ctx.agent_id, task_id=ctx.task_id)
+    return json.dumps(result, indent=2)
+
+
+def _h_run_offline_script(args: dict, ctx: RunContext) -> str:
+    if ctx.execution_gateway is None:
+        raise ToolError("offline script execution is unavailable in this worker")
+    result = ctx.execution_gateway.run_script(args.get("name", ""), args.get("timeout", 30))
+    ctx.graph.log_event("offline_script_result", {
+        key: value for key, value in result.items() if key not in {"stdout_artifact", "stderr_artifact"}
+    }, agent_id=ctx.agent_id, task_id=ctx.task_id)
+    return json.dumps(result, indent=2)
+
+
+def _h_execution_status(args: dict, ctx: RunContext) -> str:
+    if ctx.execution_gateway is None:
+        raise ToolError("offline script execution is unavailable in this worker")
+    return json.dumps(ctx.execution_gateway.status(), indent=2)
+
+
+def _h_source_search(args: dict, ctx: RunContext) -> str:
+    if ctx.research_context is None:
+        raise ToolError("approved source context is unavailable in this worker")
+    return ctx.research_context.search(args.get("query", ""), args.get("limit", 20))
+
+
+def _h_context_status(args: dict, ctx: RunContext) -> str:
+    if ctx.research_context is None:
+        raise ToolError("approved source context is unavailable in this worker")
+    return json.dumps(ctx.research_context.status(), indent=2)
+
+
+def _h_class_experiment(args: dict, ctx: RunContext) -> str:
+    if ctx.web_methods is None:
+        raise ToolError("class-specific experiments are unavailable in this worker")
+    kind = args.get("kind", "")
+    if kind not in {"command_error", "template_injection", "xxe", "csrf", "cache", "upload", "smuggling"}:
+        raise ToolError("kind must be command_error, template_injection, xxe, csrf, cache, upload, or smuggling")
+    validator = __import__("rek_agent.class_validation", fromlist=["ClassValidator"]).ClassValidator(ctx.web_methods, live=True)
+    request = {"url": _http_target(args)[0]}
+    result = getattr(validator, kind)(args.get("finding", {}), request)
+    return json.dumps({
+        "verdict": result.verdict,
+        "rationale": result.rationale,
+        "next_step": result.next_step,
+        "baseline_evidence_id": result.baseline_evidence_id,
+        "test_evidence_id": result.test_evidence_id,
+        "control_evidence_id": result.control_evidence_id,
+        "checks": result.checks,
+    }, indent=2)
+
+
 def _h_list_assets(args: dict, ctx: RunContext) -> str:
     rows = ctx.graph.list_assets(args.get("type"))
     return json.dumps([{"id": r["id"], "type": r["type"], "value": r["value"]} for r in rows], indent=2)
@@ -603,10 +718,72 @@ def build_default_registry() -> ToolRegistry:
         handler=_h_web_experiment, active=True, source="web-experiment",
         target_extractor=_http_target,
     ))
+    reg.register(Tool(
+        name="analyze_javascript",
+        description=(
+            "Capture one scoped JavaScript resource, extract observed routes, HTTP methods, service hosts, "
+            "parameters and source-map metadata. Use this to understand application behavior before experiments."
+        ),
+        input_schema={
+            "type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"],
+        },
+        handler=_h_js_analysis, active=True, source="javascript-analysis",
+        target_extractor=_http_target,
+    ))
+    reg.register(Tool(
+        name="run_offline_script",
+        description=(
+            "Run a model-authored JavaScript analysis script in a disposable Docker container with "
+            "network=none, no inherited secrets, resource limits and no host fallback. Use for local analysis only."
+        ),
+        input_schema={
+            "type": "object", "properties": {
+                "name": {"type": "string"}, "timeout": {"type": "integer", "default": 30},
+            }, "required": ["name"],
+        },
+        handler=_h_run_offline_script, active=True, source="offline-execution",
+        scope_freeform=False,
+    ))
+    reg.register(Tool(
+        name="class_experiment",
+        description=(
+            "Run a bounded class-specific command, template, XML, CSRF, cache, upload or loopback request-smuggling "
+            "experiment. Live HTTP evidence is used when available; smuggling is loopback-only and never external."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["command_error", "template_injection", "xxe", "csrf", "cache", "upload", "smuggling"]},
+                "url": {"type": "string"}, "finding": {"type": "object"},
+            },
+            "required": ["kind", "url"],
+        },
+        handler=_h_class_experiment, active=True, source="class-experiment",
+        autonomous_when=_safe_http, target_extractor=_http_target,
+    ))
 
     def passive(name, description, schema, handler):
         reg.register(Tool(name=name, description=description, input_schema=schema, handler=handler, active=False))
 
+    passive("source_search", "Search only operator-approved source repositories with bounded, redacted snippets.", {
+        "type": "object", "properties": {
+            "query": {"type": "string"}, "limit": {"type": "integer", "default": 20},
+        }, "required": ["query"],
+    }, _h_source_search)
+    passive("context_status", "Inspect approved source repository and API-schema ingestion coverage.", {
+        "type": "object", "properties": {},
+    }, _h_context_status)
+    passive("write_research_script", "Write a new versioned JavaScript analysis script for network-isolated Docker execution.", {
+        "type": "object", "properties": {
+            "name": {"type": "string"}, "source": {"type": "string"},
+        }, "required": ["name", "source"],
+    }, _h_write_script)
+    passive("execution_status", "Inspect the offline script backend, image, network and resource policy.", {
+        "type": "object", "properties": {},
+    }, _h_execution_status)
+    passive("service_map", "Read the deduplicated application/service map and research questions; generated payloads are excluded.", {
+        "type": "object", "properties": {"origin": {"type": "string"}},
+    }, _h_service_map)
     passive("add_asset", "Record a discovered asset and optional parent asset.", {
         "type": "object", "properties": {
             "type": {"type": "string", "enum": sorted({"root_domain", "subdomain", "ip", "service", "app", "endpoint", "other"})},

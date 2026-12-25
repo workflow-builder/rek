@@ -3,5 +3,5 @@ requests>=2.31,<3
 flask>=3,<4
 cryptography>=42
 termcolor>=2.4
-# Optional browser studio:
-# playwright>=1.45
+# Browser proof and authenticated browser studio:
+playwright>=1.45

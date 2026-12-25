@@ -276,6 +276,13 @@ class KnowledgeGraph:
                 output.append(item)
             return output
 
+    def exchange_targets(self) -> List[tuple]:
+        """Captured request count per target."""
+        with self._lock:
+            return [tuple(row) for row in self.db.execute(
+                "SELECT target,COUNT(*) FROM exchanges GROUP BY target"
+            )]
+
     def exchange_activity(self, limit: int = 2000) -> List[list]:
         """Newest exchange times as [task_id, created], oldest first, without bodies."""
         with self._lock:

@@ -17,6 +17,7 @@ const Flow = (() => {
   const BARS = 18;
   const MAX_CARDS = 18;
   let last = null, selected = null, signature = '';
+  let goalEdit = null, goalRun = '', goalHtml = '';
 
   const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -139,6 +140,55 @@ const Flow = (() => {
       <span class="card-bottom"><b>${task.status === 'queued' ? task.statusText : duration(task.end - task.start)}</b><svg viewBox="0 0 106 30" preserveAspectRatio="none" aria-hidden="true">${bars}</svg></span></button>`;
   }
 
+  /* Goals are the run's research direction, one per line. */
+  const goalList = state => String(state?.research_direction || '').split('\n').map(line => line.trim()).filter(Boolean);
+  function renderGoals(state) {
+    if (goalRun !== state.run_id) { goalRun = state.run_id; goalEdit = null; }
+    const goals = goalList(state), editable = state.research_direction !== undefined;
+    const box = (title, text) => `<span class="role-icon">${icon('target')}</span><span class="role-text"><b>${title}</b><span class="goal-text">${esc(text)}</span></span>`;
+    const editor = index => `<form class="role goal goal-editor" data-goal-form><label for="goalText">${index < goals.length ? 'Edit goal' : 'New goal'}</label><textarea id="goalText" rows="3" maxlength="4000" placeholder="Prioritize SSO redirect validation">${esc(goals[index] || '')}</textarea><div class="goal-actions"><button class="primary">Save goal</button><button type="button" data-goal-cancel>Cancel</button>${index < goals.length ? '<button type="button" class="danger" data-goal-remove>Remove</button>' : ''}</div><p id="goalError" class="meta" role="alert"></p></form>`;
+    const stopped = state.done && state.status === 'cancelled';
+    const note = stopped ? 'This run was stopped. Goals cannot change it.' : state.done ? 'Used if you resume this run.' : 'Used from the next planning round.';
+    const html = `<div class="role goal">${box('Main goal', 'Research ' + (state.target || 'the target'))}</div>`
+      + goals.map((goal, index) => goalEdit === index ? editor(index) : `<button class="role goal" data-goal="${index}" title="${esc(goal)}"${stopped ? ' disabled' : ''}>${box('Custom goal', goal)}</button>`).join('')
+      + (goalEdit === goals.length ? editor(goals.length) : editable && !stopped ? `<button class="role more" data-goal="${goals.length}">${icon('plus')}Add goal</button>` : '')
+      + (goals.length || goalEdit !== null ? `<p class="meta goal-note">${note}</p>` : '');
+    /* Leave the boxes alone while someone is typing, and when nothing changed. */
+    if (html === goalHtml || (goalEdit !== null && $('goalText') && goalHtml.includes('data-goal-form'))) return;
+    goalHtml = html;
+    $('flowGoals').innerHTML = html;
+  }
+  function editGoal(index) {
+    goalEdit = index;
+    goalHtml = '';
+    renderGoals(last);
+    drawWires(model(last));
+    if (index !== null) $('goalText')?.focus();
+    else $('flowGoals').querySelector('.more')?.focus({ preventScroll: true });
+  }
+  async function saveGoal(text) {
+    const goals = goalList(last), run = last.run_id, clean = text.replace(/\s+/g, ' ').trim();
+    if (text && !clean) { $('goalError').textContent = 'Enter a goal first.'; return; }
+    goals.splice(goalEdit, 1, ...(clean ? [clean] : []));
+    const buttons = $('flowGoals').querySelectorAll('.goal-actions button');
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+      const saved = await api(`/api/agent/${run}/goals`, { method: 'POST', body: JSON.stringify({ goals: goals.join('\n') }) });
+      if (last?.run_id !== run) return;
+      last.research_direction = saved.research_direction;
+      editGoal(null);
+    } catch (error) {
+      if ($('goalError')) $('goalError').textContent = error.message;
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  }
+  /* Bracket down the left edge, from the goal boxes to everything they drive. */
+  function spine(from, to) {
+    if (!from.length || !to.length) return '';
+    const x = 5, all = [...from, ...to];
+    return `<path class="spine" d="M${x} ${from[0].y}V${to.at(-1).y}${all.map(point => `M${x} ${point.y}H${point.left}`).join('')}"/>`;
+  }
+
   function renderMap(tasks) {
     const roles = [...new Set(tasks.map(task => task.role))];
     if (selected && !roles.includes(selected)) selected = null;
@@ -177,6 +227,8 @@ const Flow = (() => {
       origin[node.dataset.role] = { x: rect.right - box.left, y: rect.top + rect.height / 2 - box.top, tone: node.classList[1] };
     });
     const strands = [], lines = [], rails = [], dots = [];
+    const place = node => { const rect = node.getBoundingClientRect(); return { left: rect.left - box.left, y: rect.top + rect.height / 2 - box.top }; };
+    lines.push(spine([...$('flowGoals').querySelectorAll('.goal')].map(place), [...$('flowRoles').querySelectorAll('.role')].map(place)));
     map.querySelectorAll('[data-group]').forEach(group => {
       const key = group.dataset.group, rect = group.getBoundingClientRect();
       const x = rect.left - box.left - 16, top = rect.top - box.top + 2, height = rect.height - 4;
@@ -244,7 +296,7 @@ const Flow = (() => {
     if (!state) { signature = ''; $('flowHint').textContent = ''; return; }
     if (currentView !== 'home') return;
     const tasks = model(state);
-    const next = JSON.stringify([state.run_id, selected, state.done, state.summary, tasks.map(task => [task.id, task.status, task.updated, task.outcome]), (state.activity || []).length, (state.findings || []).map(item => item.status)]);
+    const next = JSON.stringify([state.run_id, selected, state.done, state.status, state.research_direction, state.summary, tasks.map(task => [task.id, task.status, task.updated, task.outcome]), (state.activity || []).length, (state.findings || []).map(item => item.status)]);
     const live = tasks.some(task => task.status === 'running');
     if (!force && next === signature && !live) return;
     /* Rebuilding replaces the focused element, so put keyboard focus back. */
@@ -253,6 +305,7 @@ const Flow = (() => {
     const key = active && (active.dataset.role ? `[data-role="${CSS.escape(active.dataset.role)}"]` : `[data-task="${CSS.escape(active.dataset.task)}"]`);
     signature = next;
     renderMetrics(state, tasks);
+    renderGoals(state);
     renderMap(tasks);
     renderActivity(tasks);
     renderTraffic(state);
@@ -269,13 +322,23 @@ const Flow = (() => {
   }
   function start() {
     $('view-home').addEventListener('click', event => {
+      const goal = event.target.closest('[data-goal]');
+      if (goal) { editGoal(Number(goal.dataset.goal)); return; }
+      if (event.target.closest('[data-goal-cancel]')) { editGoal(null); return; }
+      if (event.target.closest('[data-goal-remove]')) { saveGoal(''); return; }
       const role = event.target.closest('[data-role]'), task = event.target.closest('[data-task]');
       if (role) { selected = selected === role.dataset.role ? null : role.dataset.role; render(last, true); }
       else if (task) openTask(task.dataset.task);
       else if (event.target.closest('[data-more]')) showView('overview');
     });
+    $('flowGoals').addEventListener('submit', event => { event.preventDefault(); saveGoal($('goalText').value || ' '); });
+    $('flowGoals').addEventListener('keydown', event => {
+      if (event.target.id !== 'goalText') return;
+      if (event.key === 'Escape') editGoal(null);
+      else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); event.target.form.requestSubmit(); }
+    });
     new ResizeObserver(() => { if (last && currentView === 'home') drawWires(model(last)); }).observe($('flowMap'));
     setInterval(() => { if (last && !last.done && $('elapsed')) $('elapsed').textContent = elapsed(runEnd(last) - last.created); }, 1000);
   }
-  return { render, model, start, roleName, icon, duration, parse };
+  return { render, model, start, spine, roleName, icon, duration, parse };
 })();

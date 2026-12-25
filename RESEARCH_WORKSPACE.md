@@ -20,9 +20,9 @@ The workspace is private on POSIX; on Windows ensure the directory is protected 
 ## Verification
 
 ```sh
-python3 -m unittest -v test_research_workspace
+python3 -m unittest -v tests.test_research_workspace
 # With REK's termcolor dependency installed:
-python3 -m unittest -v test_scope_default
+python3 -m unittest -v tests.test_scope_default
 ```
 
 Tests cover explicit import confirmation, duplicate artifacts, redaction, invalid citations, human review gates, file size and symlink restrictions, workspace isolation, resuming a workspace and inert untrusted text. This is not a penetration test or full security audit. Future work can improve offline review quality, user interface and documentation while retaining the no-execution boundary.
@@ -76,7 +76,7 @@ For the second example, open the local map and choose **Open data** to select `s
 
 The reader opens registered and explicitly selected notebooks in read-only mode. Local outputs include notebook names, file types, anonymous file numbers, counts and event times. They omit evidence bodies, filenames, full fingerprints, observations, authorization notes and directory paths. Keep both formats private. The monitor cannot initiate jobs, approve observations or contact external services.
 
-Run `python3 -m unittest -v test_research_sessions test_research_live` to test the reader, exports, discovery and local server. The server test needs permission to bind a temporary loopback port.
+Run `python3 -m unittest -v tests.test_research_sessions tests.test_research_live` to test the reader, exports, discovery and local server. The server test needs permission to bind a temporary loopback port.
 
 ## Legacy API hardening
 
@@ -85,9 +85,9 @@ The existing API now binds to loopback by default, refuses non-loopback starts, 
 ## Performance and additional checks
 
 ```sh
-python3 -m unittest -v test_research_workspace test_research_review
+python3 -m unittest -v tests.test_research_workspace tests.test_research_review
 # With existing API dependencies installed:
-python3 -m unittest -v test_local_api_guard
+python3 -m unittest -v tests.test_local_api_guard
 python3 research_benchmark.py --count 100
 ```
 
@@ -101,6 +101,6 @@ The standalone workspace, desktop interface, report integrity checks, local-only
 
 The saved assistant settings now allow only nonsecret fields. Previously stored API credentials are ignored; resave settings to rewrite the configuration without those old fields. Rotate credentials if they may have been exposed. Provision any credential through a protected process environment; do not persist it in the workspace or settings JSON. The workspace's optional editorial helper does not use the legacy remote assistant or read its credentials.
 
-Credential tests: `python3 -m unittest -v test_research_config`.
+Credential tests: `python3 -m unittest -v tests.test_research_config`.
 
 The dashboard’s **Defensive references** button and `python3 research_references.py scope` provide a curated offline link index. It does not fetch pages or feed instructions to agents. Check the linked official policies when beginning a new authorized assessment.

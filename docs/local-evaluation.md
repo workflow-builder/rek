@@ -177,7 +177,6 @@ Model planning is additive. If the model is unavailable or returns an invalid pr
 ```bash
 cd /path/to/rek
 source .venv/bin/activate
-python -m unittest discover -p 'test_*.py' -v
 python -m unittest discover -s tests -v
 node --test review/test/agent.test.cjs
 ```

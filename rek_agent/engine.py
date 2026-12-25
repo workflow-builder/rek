@@ -37,9 +37,9 @@ class EngineConfig:
     adaptive: bool = False
     max_hosts: int = 25
     research_rounds: int = 6
-    task_turns: int = 12
-    task_tools: int = 40
-    task_tokens: int = 50_000
+    task_turns: int = 6
+    task_tools: int = 18
+    task_tokens: int = 25_000
     max_total_tokens: int = 300_000
 
 
@@ -52,7 +52,7 @@ class ResearchEngine:
         "autonomous-researcher": "web-app-mapping",
         "evidence-challenger": "finding-evidence",
     }
-    PLANNER_ROLES = METHOD_ROLES | set(MODEL_ROLE_SKILLS)
+    PLANNER_ROLES = set(MODEL_ROLE_SKILLS)
 
     def __init__(
         self, profile: EngagementProfile, run_dir: str | Path,
@@ -78,6 +78,8 @@ class ResearchEngine:
             default_headers=profile.request_headers(), method_allowed=profile.allows_method,
         )
         self.recon = ReconEngine(self.graph, self.http)
+        from .research_context import ResearchContext
+        self.context = ResearchContext(profile, self.graph, self.scope, self.http)
         self.methods = WebMethodEngine(self.graph, self.http, self.queue, self.run_id)
         self.dedup = FindingDeduplicator(self.graph)
         self.on_event = on_event or (lambda kind, data: None)
@@ -90,6 +92,9 @@ class ResearchEngine:
         self._competition_debriefs = set()
         self._report = {}
         self._total_model_tokens = 0
+        self._service_map = {}
+        self._service_map_assets = -1
+        self._research_questions = set()
         self._lock = threading.RLock()
         (self.run_dir / "workspace").mkdir(mode=0o700, exist_ok=True)
         self.host = HostExecutor(
@@ -97,6 +102,10 @@ class ResearchEngine:
             artifact_root=self.run_dir / "executions" / "host",
         )
         self.execution = ExecutionEngine(host=self.host)
+        from .execution_gateway import ResearchExecutionGateway
+        self.offline = ResearchExecutionGateway(
+            self.run_dir / "workspace", self.run_dir / "executions" / "offline",
+        )
 
     @classmethod
     def create(
@@ -201,7 +210,10 @@ class ResearchEngine:
             if fresh or not self.queue.list_intents(self.run_id):
                 self._seed_initial_intents()
             self._drain()
-            self._plan_from_recon()
+            if self.config.adaptive and self.planner is not None:
+                self._prepare_adaptive_research()
+            else:
+                self._plan_from_recon()
             self._drain()
             if self.config.adaptive and self.planner is not None:
                 for round_number in range(1, self.config.research_rounds + 1):
@@ -564,7 +576,8 @@ class ResearchEngine:
                 governor=self.governor, agent_id=worker_id, task_id=intent.id,
                 role=intent.role, research_http=self.http, web_methods=self.methods,
                 asset_id=intent.asset_id, allow_experiments=self.profile.allows_active,
-                method_allowed=self.profile.allows_method,
+                method_allowed=self.profile.allows_method, execution_gateway=self.offline,
+                research_context=self.context,
             )
             result = agent.run(self._research_brief(intent, goal))
             actual_tokens = result.input_tokens + result.output_tokens
@@ -593,6 +606,21 @@ class ResearchEngine:
         finally:
             with self._lock:
                 self._total_model_tokens += actual_tokens - self.config.task_tokens
+
+    def _service_context(self, url: Optional[str]) -> dict:
+        if not url:
+            return {}
+        service_origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+        service = next(
+            (item for item in self._service_map_data()["services"] if item["origin"] == service_origin),
+            None,
+        )
+        if not service:
+            return {}
+        return {
+            "origin": service["origin"], "route_count": service["route_count"],
+            "related_routes": service["endpoints"][:8],
+        }
 
     def _research_brief(self, intent: Intent, goal: dict) -> str:
         asset = None
@@ -625,7 +653,10 @@ class ResearchEngine:
         context = {
             "objective": goal.get("objective") or goal.get("url"),
             "observed_url": goal.get("url"),
+            "hypothesis": goal.get("hypothesis"),
+            "experiment": goal.get("experiment"),
             "asset": asset,
+            "service_context": self._service_context(goal.get("url")),
             "candidate": finding,
             "relevant_shared_facts": related_facts,
             "prior_asset_results": related_tasks,
@@ -835,7 +866,18 @@ class ResearchEngine:
             "confirmed_quotes": 0, "rejected_quotes": 0, "unlinked": 0,
             "reproduced": 0, "inconclusive": 0, "validator_unavailable": 0,
         }
-        validator = CandidateValidator(self.http)
+        browser_factory = None
+        if self.profile.allows_browser:
+            try:
+                from .browser import BrowserSession
+                import playwright  # noqa: F401
+                browser_factory = lambda: BrowserSession(
+                    self.graph, self.scope, self.store, headless=True,
+                    channel="chrome", on_event=self.emit,
+                )
+            except ImportError:
+                browser_factory = None
+        validator = CandidateValidator(self.http, browser_factory=browser_factory)
         experiments = self.graph.list_experiments()
         for finding in self.graph.list_findings():
             if finding["status"] not in {"candidate", "duplicate"}:
@@ -1071,6 +1113,39 @@ class ResearchEngine:
             "candidate_targets": len(self.recon_targets),
         })
 
+    def _service_map_data(self) -> dict:
+        asset_count = self.graph.summary()["assets"]
+        if not self._service_map or self._service_map_assets != asset_count:
+            from .research_map import ServiceMapper
+            self._service_map = ServiceMapper(self.graph).build()
+            self._service_map_assets = asset_count
+        return self._service_map
+
+    def _prepare_adaptive_research(self) -> None:
+        context_result = self.context.ingest()
+        self.emit("context_ingested", context_result)
+        service_map = self._service_map_data()
+        existing = {
+            (item["statement"], item.get("asset_id")) for item in self.graph.list_hypotheses()
+        }
+        for question in service_map["hypotheses"][:30]:
+            key = (question["statement"], question["asset_id"])
+            if key in existing:
+                continue
+            existing.add(key)
+            self.graph.add_hypothesis(
+                question["statement"],
+                rationale=f"Derived from observed {question['kind']} route semantics; not a vulnerability claim.",
+                asset_id=question["asset_id"], source="service-analysis",
+            )
+            self.emit("research_question", question)
+        self.emit("service_map", {
+            "services": len(service_map["services"]),
+            "research_questions": len(service_map["hypotheses"]),
+            "generated_urls_excluded": True,
+            "state_changing_routes_excluded": True,
+        })
+
     def _adaptive_plan(self) -> int:
         before = len(self._planned_keys)
         with self._lock:
@@ -1150,9 +1225,19 @@ class ResearchEngine:
             objective = goal.get("objective")
             if not isinstance(objective, str) or len(objective.strip()) < 20:
                 raise ValueError("model research requires a specific, bounded objective")
+            if role == "autonomous-researcher":
+                if not url:
+                    raise ValueError("autonomous research requires an observed application or service URL")
+                if not isinstance(goal.get("hypothesis"), str) or len(goal["hypothesis"].strip()) < 15:
+                    raise ValueError("autonomous research requires a falsifiable hypothesis")
             for match in re.finditer(r"https?://[^\s<>\"']+", objective):
                 if self.scope.check_targets([match.group(0)]):
                     raise ValueError("model objective contains an out-of-scope URL")
+            methods = goal.get("methods", [])
+            if not isinstance(methods, list) or any(not isinstance(method, str) for method in methods):
+                raise ValueError("planner methods must be a list of HTTP method names")
+            if any(method.upper() in {"POST", "PUT", "PATCH", "DELETE"} for method in methods):
+                raise ValueError("planner cannot authorize state-changing methods")
         if role == "authorization-worker":
             owner, other = goal.get("owner"), goal.get("other")
             if not owner or not other or owner == other:
@@ -1184,6 +1269,7 @@ class ResearchEngine:
             "coverage": self.graph.coverage(), "findings": self.graph.list_findings(),
             "tasks": self.graph.list_tasks(), "duplicate_clusters": self.dedup.clusters(),
             "hypotheses": self.graph.list_hypotheses(), "experiments": self.graph.list_experiments(),
+            "service_map": self._service_map_data(),
             "notice": (
                 "Candidates and needs_review items require independent reproduction and operator "
                 "verification before disclosure. Evidence artifacts are encrypted in the run directory."
@@ -1217,10 +1303,13 @@ class ResearchEngine:
         ]
         return {
             **control, "run_id": self.run_id, "target": self.profile.target,
+            "operator_goals": self.profile.notes,
+            "research_direction": self.profile.source.get("operator_goals", ""),
             "status": self.status, "summary": self.graph.summary(),
             "findings": self.graph.list_findings(), "assets": self.graph.list_assets(),
             "facts": self.graph.list_facts()[-200:],
             "hypotheses": self.graph.list_hypotheses(), "experiments": self.graph.list_experiments(),
+            "service_map": self._service_map_data(),
             "agents": self.graph.list_agents(), "tasks": self.graph.list_tasks(),
             "coverage": self.graph.coverage(), "duplicate_clusters": self.dedup.clusters(),
             "models": models, "total_model_tokens": self._total_model_tokens,

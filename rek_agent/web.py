@@ -7,7 +7,9 @@ import io
 import ipaddress
 import json
 import mimetypes
+import os
 import queue
+import re
 import secrets
 import threading
 import time
@@ -32,7 +34,8 @@ from .skills import load_skills
 
 app = Flask(__name__, static_folder=None)
 _ASSETS = {
-    "app.js": "application/javascript", "flow.js": "application/javascript", "style.css": "text/css",
+    "app.js": "application/javascript", "flow.js": "application/javascript",
+    "resources.js": "application/javascript", "style.css": "text/css",
 }
 
 
@@ -74,9 +77,9 @@ _DEFAULTS = {
     "max_tasks": 100,
     "max_total_tokens": 300_000,
     "max_seconds": 3600,
-    "task_turns": 12,
-    "task_tools": 40,
-    "task_tokens": 50_000,
+    "task_turns": 6,
+    "task_tools": 18,
+    "task_tokens": 25_000,
     "noise": "balanced",
     "osint": True,
     "workdir": ".",
@@ -217,6 +220,18 @@ def load_hunt(run_dir: str | Path) -> Run:
         if key in saved_config and isinstance(saved_config[key], type(getattr(engine_settings, key))):
             setattr(engine_settings, key, saved_config[key])
     engine = ResearchEngine(profile, path, engine_settings)
+    if not config_path.is_file():
+        retired = engine.queue.retire_queued_roles(engine.run_id, set(engine.METHOD_ROLES))
+        if retired:
+            for task in engine.graph.list_tasks():
+                if task["status"] == "queued" and task["role"] in engine.METHOD_ROLES:
+                    engine.graph.update_task(
+                        task["id"], "cancelled",
+                        error="Retired unstarted legacy checklist task during research-engine upgrade.",
+                    )
+            engine.graph.log_event("legacy_checklist_retired", {"tasks": retired})
+        config_path.write_text(json.dumps(vars(engine_settings), indent=2), encoding="utf-8")
+        os.chmod(config_path, 0o600)
     engine._planned_keys = {
         (task["role"], task["skill"], task["goal"]) for task in engine.graph.list_tasks()
     }
@@ -294,6 +309,67 @@ def open_session(run_id: str):
     return jsonify({"run_id": run.run_id, "target": run.target, "done": run.done})
 
 
+def _programs_root() -> Path:
+    configured = os.environ.get("REK_PROGRAMS_DIR")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return (Path(__file__).resolve().parent.parent.parent / "rek-research-workspace" / "targets").resolve()
+
+
+def program_catalog() -> list[dict]:
+    root = _programs_root()
+    items = []
+    if not root.is_dir():
+        return items
+    for path in sorted(root.glob("*-profile.json")):
+        if path.is_symlink():
+            continue
+        try:
+            profile = EngagementProfile.from_file(path)
+        except (OSError, ValueError):
+            continue
+        stem = path.name.removesuffix("-profile.json")
+        name = str(profile.source.get("program_name") or stem.replace("-", " ").title())
+        items.append({
+            "id": stem, "name": name, "target": profile.target,
+            "scope_count": len(profile.in_scope), "execution": profile.execution.value,
+            "notes": profile.notes[:600],
+        })
+    return items
+
+
+def _program_path(program_id: str) -> Path:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,100}", program_id or ""):
+        raise ValueError("invalid program ID")
+    path = _programs_root() / f"{program_id}-profile.json"
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("unknown program")
+    return path
+
+
+def program_detail(program_id: str) -> dict:
+    path = _program_path(program_id)
+    profile = EngagementProfile.from_file(path)
+    return {
+        "id": program_id, "target": profile.target,
+        "in_scope": profile.in_scope, "out_of_scope": profile.out_of_scope,
+        "execution": profile.execution.value, "notes": profile.notes,
+    }
+
+
+@app.get("/api/programs")
+def programs():
+    return jsonify({"items": program_catalog()})
+
+
+@app.get("/api/programs/<program_id>")
+def program(program_id: str):
+    try:
+        return jsonify(program_detail(program_id))
+    except (OSError, ValueError) as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
 @app.get("/api/models")
 def models():
     return jsonify(model_status())
@@ -312,8 +388,9 @@ def select_model():
 def start_hunt():
     body = request.get_json(force=True, silent=True) or {}
     target = (body.get("target") or "").strip()
-    if not target and not _DEFAULTS["profile"]:
-        return jsonify({"error": "target is required"}), 400
+    selected_program = str(body.get("program") or "").strip()
+    if not target and not _DEFAULTS["profile"] and not selected_program:
+        return jsonify({"error": "target or program is required"}), 400
     try:
         scope_value = body.get("scope")
         if isinstance(scope_value, str):
@@ -322,14 +399,46 @@ def start_hunt():
             scope_entries = [str(line).strip() for line in scope_value if str(line).strip()]
         else:
             scope_entries = []
-        if scope_entries:
+        if selected_program:
+            profile = EngagementProfile.from_file(_program_path(selected_program))
+            target = profile.target
+            if scope_entries and any(profile.scope_gate().check_targets([entry]) for entry in scope_entries):
+                raise ValueError("custom scope must be a subset of the selected program")
+        elif scope_entries:
             profile = EngagementProfile(
                 target=target, in_scope=scope_entries,
                 execution=ExecutionProfile(_DEFAULTS["execution"]),
             )
-            run = create_hunt(target, profile=profile)
+        elif _DEFAULTS["profile"]:
+            profile = EngagementProfile.from_file(_DEFAULTS["profile"])
         else:
-            run = create_hunt(target or EngagementProfile.from_file(_DEFAULTS["profile"]).target)
+            profile = _profile_for(target)
+        goals = str(body.get("goals") or "").strip()
+        if len(goals) > 4000:
+            raise ValueError("research direction must not exceed 4000 characters")
+        context = body.get("context") or {}
+        if not isinstance(context, dict):
+            raise ValueError("context must be an object")
+        for field in ("source_repositories", "api_schema_paths", "api_schemas"):
+            values = context.get(field, [])
+            if not isinstance(values, list) or any(not isinstance(value, str) or not value.strip() for value in values):
+                raise ValueError(f"{field} must contain only nonempty strings")
+            if len(values) > 20:
+                raise ValueError(f"{field} exceeds 20 entries")
+        profile.source_repositories = list(context.get("source_repositories", profile.source_repositories))
+        profile.source = {
+            **profile.source,
+            **{key: context[key] for key in ("api_schema_paths", "api_schemas", "api_base_url") if key in context},
+        }
+        if "api_base_url" in context and not isinstance(context["api_base_url"], str):
+            raise ValueError("api_base_url must be a string")
+        for url in profile.source.get("api_schemas", []):
+            if profile.scope_gate().check_targets([url]):
+                raise ValueError("API schema URL is outside approved scope")
+        if goals:
+            profile.notes = (profile.notes + "\n\nOperator research direction:\n" + goals)[:12_000]
+            profile.source = {**profile.source, "operator_goals": goals}
+        run = create_hunt(target or profile.target, profile=profile)
     except (ValueError, OSError) as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"run_id": run.run_id, "target": run.target}), 202
@@ -384,6 +493,25 @@ def state(run_id: str):
         graph.close()
 
 
+@app.get("/api/agent/<run_id>/resources")
+def resources(run_id: str):
+    run = RUNS.get(run_id)
+    if not run:
+        return jsonify({"error": "unknown run"}), 404
+    from .resource_graph import build
+
+    pending = run.engine.queue.counts(run_id) if run.engine else {}
+    ended = run.done and not (pending.get("queued", 0) + pending.get("running", 0))
+    graph = run.engine.graph if run.engine else KnowledgeGraph(run.db)
+    try:
+        return jsonify(build(
+            graph, request.args.get("host", "")[:253].lower(), ended, request.args.get("full", "")[:100],
+        ))
+    finally:
+        if not run.engine:
+            graph.close()
+
+
 @app.post("/api/agent/<run_id>/stop")
 def stop(run_id: str):
     run = RUNS.get(run_id)
@@ -420,6 +548,30 @@ def resume(run_id: str):
         run.thread = threading.Thread(target=_run_agent, args=(run,), daemon=True, name=run.run_id)
         run.thread.start()
     return jsonify({"resumed": True, "queued": queued})
+
+
+@app.post("/api/agent/<run_id>/goals")
+def update_goals(run_id: str):
+    run = RUNS.get(run_id)
+    if not run or not run.engine:
+        return jsonify({"error": "unknown run"}), 404
+    body = request.get_json(force=True, silent=True) or {}
+    goals = body.get("goals")
+    # An empty string clears the direction; a missing or non-text value is a mistake.
+    if not isinstance(goals, str) or len(goals.strip()) > 4000:
+        return jsonify({"error": "research direction is required and must not exceed 4000 characters"}), 400
+    goals = goals.strip()
+    profile = run.engine.profile
+    base_notes = profile.notes.split("\n\nOperator research direction:\n", 1)[0]
+    profile.notes = (base_notes + ("\n\nOperator research direction:\n" + goals if goals else ""))[:12_000]
+    profile.source = {**profile.source, "operator_goals": goals}
+    profile.save(run.engine.run_dir / "profile.json", overwrite=True)
+    run.engine.graph.add_fact(
+        "Operator research direction updated: " + goals if goals else "Operator research direction cleared",
+        source="operator", agent_id="operator", task_id="steering",
+    )
+    run.events.put({"kind": "operator_goals", "data": {"goals": goals}, "t": time.time()})
+    return jsonify({"run_id": run_id, "research_direction": goals, "resumed": False})
 
 
 @app.post("/api/agent/<run_id>/findings/<int:finding_id>")

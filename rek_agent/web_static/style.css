@@ -122,10 +122,12 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 0 28
 .legend { display: flex; flex-wrap: wrap; gap: 18px; font: 13px var(--mono); color: var(--muted); }
 .legend span { display: flex; align-items: center; gap: 7px; }
 .legend .icon { color: var(--tone); }
-.flow-map { position: relative; display: grid; grid-template-columns: 250px minmax(150px, 1fr) minmax(0, 2.5fr); }
-#flowWires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.flow-map { position: relative; display: grid; grid-template-columns: 270px minmax(150px, 1fr) minmax(0, 2.5fr); }
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .flow-map::before { content: ""; grid-column: 2; grid-row: 1; margin: 0 28px 0 10px; background: radial-gradient(circle, var(--line) 1px, transparent 1.4px) 0 0 / 18px 18px; }
-.flow-roles { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+.flow-side { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-left: 20px; }
+.flow-goals { display: flex; flex-direction: column; gap: 10px; }
+.flow-roles { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
 .flow-tasks { grid-column: 3; grid-row: 1; display: flex; flex-direction: column; gap: 14px; }
 .task-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .role { position: relative; flex: 0 1 84px; min-height: 60px; gap: 13px; padding: 8px 13px; border-color: var(--line); text-align: left; }
@@ -135,6 +137,27 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 0 28
 .role-text b { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .role-text em { margin-left: 4px; color: var(--tone); font-style: normal; }
 .role.on, .task-card.on { border-color: var(--tone); background: color-mix(in srgb, var(--tone) var(--tint), var(--surface)); box-shadow: inset 3px 0 var(--tone); }
+.role.goal { --tone: var(--accent); flex: none; display: flex; align-items: center; width: 100%; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 8px; background: var(--surface); white-space: normal; }
+.role.goal:disabled { opacity: 1; }
+div.role.goal { cursor: default; }
+.goal-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.role.more { flex: none; justify-content: center; min-height: 40px; border-style: dashed; border-color: var(--line-strong); color: var(--muted); }
+.role.goal.goal-editor { display: block; padding: 12px; }
+.goal-editor label { font-weight: 600; }
+.goal-editor textarea { display: block; margin: 6px 0 8px; resize: vertical; }
+.goal-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.goal-actions button { min-height: 32px; padding: 4px 10px; }
+.goal-editor .meta:not(:empty) { margin-top: 8px; color: var(--finding); }
+.task-group h3 { grid-column: 1 / -1; margin: 0; color: var(--tone); font-size: 13px; font-weight: 600; }
+.task-group > p { grid-column: 1 / -1; }
+#resourceHosts { flex: none; justify-content: flex-start; max-height: 595px; margin-right: -8px; padding-right: 8px; overflow-y: auto; scrollbar-width: thin; }
+#resourceHosts .role { flex: none; }
+.resource .card-bottom { justify-content: space-between; align-items: baseline; }
+.resource .card-bottom b { font-size: 20px; }
+.resource .meta { overflow: hidden; text-overflow: ellipsis; }
+.meter { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--tone) 18%, var(--surface)); }
+.meter i { display: block; height: 100%; border-radius: 2px; background: var(--tone); }
+.spine { stroke: var(--line-strong); stroke-width: 1.5; }
 .task-card { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 6px; min-height: 76px; padding: 9px 12px; border-color: color-mix(in srgb, var(--tone, var(--line)) 32%, var(--line)); background: color-mix(in srgb, var(--tone) 3%, var(--surface)); text-align: left; }
 .task-card:hover, .role:hover { border-color: var(--tone); background: color-mix(in srgb, var(--tone) var(--tint), var(--surface)); }
 .card-top, .card-bottom { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -147,7 +170,7 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 0 28
 .task-card.more { justify-content: center; align-items: center; background: none; border-style: dashed; }
 .dim { opacity: .38; }
 .dim:hover, .dim:focus-visible { opacity: 1; }
-#flowWires path { fill: none; }
+.wires path { fill: none; }
 .wire { stroke: var(--tone); stroke-width: 1.4; opacity: .5; }
 .strand { stroke: var(--tone); stroke-width: .7; opacity: .13; }
 .wire.on { stroke-width: 2; opacity: 1; }
@@ -187,6 +210,7 @@ fieldset { margin: 0 0 22px; padding: 0 0 22px; border: 0; border-bottom: 1px so
 legend { padding: 0; font-weight: 600; }
 .setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 14px 0; align-items: start; }
 .setup-grid label { display: flex; flex-direction: column; gap: 6px; }
+.setup-grid .setup-wide { grid-column: 1 / -1; }
 .setup-grid textarea { resize: vertical; }
 .check { display: flex; align-items: center; gap: 7px; margin-left: 6px; }
 
@@ -248,7 +272,7 @@ pre, .log { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: an
 
 @media (max-width: 1200px) {
   .task-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .flow-map { grid-template-columns: 220px minmax(110px, 1fr) minmax(0, 2.2fr); }
+  .flow-map { grid-template-columns: 240px minmax(110px, 1fr) minmax(0, 2.2fr); }
   .metric { padding: 0 12px; }
   .metric .spark { display: none; }
   .split, .thirds { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -266,7 +290,9 @@ pre, .log { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: an
   .lower, .traffic-grid, .setup-grid { grid-template-columns: minmax(0, 1fr); }
   .lower, .traffic-grid { gap: 0; }
   .flow-map { display: block; }
-  #flowWires, .flow-map::before { display: none; }
+  .wires, .flow-map::before { display: none; }
+  .flow-side { padding-left: 0; }
+  #resourceHosts { max-height: none; margin-right: 0; }
   .flow-roles { flex-direction: row; justify-content: flex-start; margin-bottom: 16px; padding: 3px; overflow-x: auto; }
   .role { flex: none; }
   .section-head { flex-wrap: wrap; }

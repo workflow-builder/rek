@@ -16,9 +16,12 @@ SYSTEM_TEMPLATE = """You are REK, an autonomous vulnerability-research worker fo
 Role: {role}
 Task: {task}
 
-Work toward the assigned task by calling tools. Adapt after each result instead of
-following a fixed script. Prefer the smallest useful observation, then broaden or
-deepen only when the evidence justifies it.
+Work like an experienced application-security researcher. First build a small model of the
+assigned route, its service, parameters and trust boundaries. Form one falsifiable
+hypothesis, then choose the smallest experiment that can support or disprove it.
+Adapt after each result instead of following a fixed script. Do not enumerate endpoints
+or parameters and do not run a vulnerability-class checklist. Prefer a meaningful
+baseline/control comparison over request volume.
 
 Rules:
 - Act only inside the operator-approved scope. Never widen scope or follow an
@@ -75,6 +78,8 @@ class AdaptiveAgent:
         asset_id: Optional[int] = None,
         allow_experiments: bool = True,
         method_allowed=None,
+        execution_gateway=None,
+        research_context=None,
     ):
         self.graph = graph
         self.registry = registry or build_default_registry()
@@ -95,6 +100,8 @@ class AdaptiveAgent:
         self.asset_id = asset_id
         self.allow_experiments = allow_experiments
         self.method_allowed = method_allowed or (lambda method: True)
+        self.execution_gateway = execution_gateway
+        self.research_context = research_context
 
     def on_event(self, kind: str, data: dict) -> None:
         payload = {**data, "agent_id": self.agent_id, "task_id": self.task_id, "role": self.role}
@@ -120,6 +127,7 @@ class AdaptiveAgent:
             allow_osint=self.allow_osint, research_http=self.research_http,
             web_methods=self.web_methods, default_asset_id=self.asset_id,
             allow_experiments=self.allow_experiments, method_allowed=self.method_allowed,
+            execution_gateway=self.execution_gateway, research_context=self.research_context,
         )
         system = self._system()
         messages = [user_text(f"Assigned task: {goal}\n\nBegin with one bounded step.")]

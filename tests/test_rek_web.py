@@ -38,7 +38,7 @@ class WebContractTests(unittest.TestCase):
 
     def test_page_assets_are_served_and_unknown_assets_are_not(self):
         page = self.client.get("/", headers=self.headers).get_data(as_text=True)
-        for name in ("style.css", "flow.js", "app.js"):
+        for name in ("style.css", "flow.js", "resources.js", "app.js"):
             self.assertIn(f"/static/{name}", page)
             response = self.client.get(f"/static/{name}", headers={"Host": "127.0.0.1"})
             self.assertEqual(response.status_code, 200, name)
@@ -50,7 +50,9 @@ class WebContractTests(unittest.TestCase):
             response = self.client.post("/api/hunts", json={"target": "example.com"}, headers=self.headers)
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.get_json()["run_id"], "run-synthetic")
-        create.assert_called_once_with("example.com")
+        create.assert_called_once()
+        self.assertEqual(create.call_args.args[0], "example.com")
+        self.assertEqual(create.call_args.kwargs["profile"].target, "example.com")
         self.assertEqual(self.client.post("/api/hunts", json={}, headers=self.headers).status_code, 400)
 
     def test_start_rejects_invalid_scope_without_starting_work(self):
@@ -146,6 +148,43 @@ class WebContractTests(unittest.TestCase):
             self.assertEqual(opened.status_code, 200)
             self.assertEqual(opened.get_json()["run_id"], run_id)
             web.RUNS[run_id].engine.close()
+    def test_legacy_unstarted_checklist_tasks_are_retired_on_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            engine = ResearchEngine.create(EngagementProfile.for_target("example.com"), directory)
+            engine._new_run()
+            intent = engine._queue_intent(
+                "xss-reviewer", "client-side-security", {"url": "https://example.com/search?q=test"}
+            )
+            engine._queue_intent("reporter", "research-report", {"format": "json+markdown"})
+            run_dir = engine.run_dir
+            engine.close()
+            (run_dir / "engine-config.json").unlink()
+
+            restored = web.load_hunt(run_dir)
+            self.addCleanup(restored.engine.close)
+            self.assertEqual(restored.engine.queue.get_intent(intent).state, "cancelled")
+            states = {task["role"]: task["status"] for task in restored.engine.graph.list_tasks()}
+            self.assertEqual(states["xss-reviewer"], "cancelled")
+            self.assertEqual(states["reporter"], "queued")
+    def test_research_direction_is_persistent_and_does_not_start_work(self):
+        with tempfile.TemporaryDirectory() as directory:
+            engine = ResearchEngine.create(EngagementProfile.for_target("example.com"), directory)
+            engine._new_run()
+            run = web.Run(engine.run_id, engine.profile.target, str(engine.graph.path), engine=engine, done=True)
+            web.RUNS[run.run_id] = run
+            self.addCleanup(engine.close)
+            before = len(engine.graph.list_tasks())
+            response = self.client.post(
+                f"/api/agent/{run.run_id}/goals",
+                json={"goals": "Prioritize service ownership boundaries"}, headers=self.headers,
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(response.get_json()["resumed"])
+            self.assertIn("service ownership", (engine.run_dir / "profile.json").read_text())
+            self.assertEqual(engine.profile.source["operator_goals"], "Prioritize service ownership boundaries")
+            self.assertEqual(len(engine.graph.list_tasks()), before)
+            state = self.client.get(f"/api/agent/{run.run_id}/state", headers=self.headers).get_json()
+            self.assertEqual(state["research_direction"], "Prioritize service ownership boundaries")
 
 
 class HuntCliTests(unittest.TestCase):
@@ -172,7 +211,7 @@ class HuntCliTests(unittest.TestCase):
         self.assertEqual(resumed.resume, "/private/run-directory")
 
     def test_rek_main_exposes_hunt_without_legacy_scanner_imports(self):
-        root = Path(__file__).resolve().parent
+        root = Path(__file__).resolve().parents[1]
         result = subprocess.run(
             [sys.executable, str(root / "rek.py"), "hunt", "--help"],
             text=True, capture_output=True, timeout=15,

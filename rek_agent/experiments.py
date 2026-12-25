@@ -400,6 +400,148 @@ def authorization_comparison(
     )
 
 
+COMMAND_ERRORS = re.compile(
+    r"(?i)(command not found|syntax error near unexpected token|unexpected token|"
+    r"shell error|/bin/(?:ba|z|k)?sh|cmd\.exe|powershell|cannot execute|permission denied)"
+)
+XML_PARSER_ERRORS = re.compile(
+    r"(?i)(external entity|entity.*(?:load|resolve|fetch)|doctype|xml parser|"
+    r"failed to (?:load|connect|open)|connection (?:refused|failed)|couldn.t open)"
+)
+
+
+def template_expression(baseline: ResponseSpec, test: ResponseSpec, control: ResponseSpec) -> Assessment:
+    marker = re.compile(r"(?<!\d)49(?!\d)")
+    if not marker.search(test.text) or marker.search(baseline.text) or marker.search(control.text):
+        if marker.search(test.text) and not marker.search(baseline.text) and not marker.search(control.text):
+            pass
+        else:
+            return Assessment(
+                Verdict.NEGATIVE, "No template-expression differential", "info", 0.85,
+                "The arithmetic result was absent or could not be distinguished from the controls.",
+                evidence_id=test.evidence_id,
+            )
+    if marker.search(test.text) and not marker.search(baseline.text) and not marker.search(control.text):
+        return Assessment(
+            Verdict.CANDIDATE, "Server-side expression evaluation differential", "medium", 0.6,
+            "An arithmetic result appeared only for the template-shaped input and not the literal control. This does not establish code execution.",
+            evidence="49", evidence_id=test.evidence_id,
+            required_next_validation="Reproduce with a second harmless arithmetic expression and identify the template engine/context without executing commands.",
+            root_cause="server-side-template-evaluation",
+        )
+    return Assessment(
+        Verdict.OBSERVATION, "Template expression is reflected without evaluation", "info", 0.8,
+        "The template-shaped input did not produce an arithmetic evaluation differential.",
+        evidence_id=test.evidence_id,
+    )
+
+
+def command_error(baseline: ResponseSpec, test: ResponseSpec) -> Assessment:
+    before = COMMAND_ERRORS.search(baseline.text)
+    after = COMMAND_ERRORS.search(test.text)
+    if not after:
+        return Assessment(
+            Verdict.NEGATIVE, "No command-error differential", "info", 0.8,
+            "No supported shell or command parser error appeared after the bounded metacharacter probe.",
+            evidence_id=test.evidence_id,
+        )
+    if before and before.group(0).lower() == after.group(0).lower():
+        return Assessment(
+            Verdict.INCONCLUSIVE, "Command error already present in baseline", "info", 0.4,
+            "The same parser error family appeared before and after the probe.",
+            evidence=after.group(0), evidence_id=test.evidence_id,
+        )
+    return Assessment(
+        Verdict.CANDIDATE, "Command parser error differential", "low", 0.55,
+        "A new shell or command-parser error appeared after a bounded metacharacter probe. This is not proof of command execution.",
+        evidence=after.group(0), evidence_id=test.evidence_id,
+        required_next_validation="Compare a harmless printf marker with a literal control; do not run destructive commands or read files.",
+        root_cause="command-error-on-metacharacter",
+    )
+
+
+def xxe_external_entity(baseline: ResponseSpec, test: ResponseSpec) -> Assessment:
+    after = XML_PARSER_ERRORS.search(test.text)
+    if not after:
+        return Assessment(
+            Verdict.NEGATIVE, "No external-entity parser differential", "info", 0.85,
+            "No supported external-entity parser error was observed. No external entity was fetched or expanded as proof.",
+            evidence_id=test.evidence_id,
+        )
+    if XML_PARSER_ERRORS.search(baseline.text):
+        return Assessment(
+            Verdict.INCONCLUSIVE, "XML parser error already present in baseline", "info", 0.4,
+            "The parser error family was already present in the baseline.",
+            evidence=after.group(0), evidence_id=test.evidence_id,
+        )
+    return Assessment(
+        Verdict.OBSERVATION, "External-entity processing error observed", "info", 0.6,
+        "An XML parser error suggests external-entity handling may exist, but no callback or entity expansion proves XXE.",
+        evidence=after.group(0), evidence_id=test.evidence_id,
+        required_next_validation="Use an operator-approved callback with a unique token to prove an outbound entity fetch; do not read local files or third-party data.",
+        root_cause="external-entity-processing-unconfirmed",
+    )
+
+
+def cache_deception(own: ResponseSpec, anonymous: ResponseSpec) -> Assessment:
+    cache_headers = " ".join(
+        own.header(name) for name in ("Cache-Control", "CF-Cache-Status", "X-Cache", "Age")
+    ).lower()
+    shared_cache = any(marker in cache_headers for marker in ("public", "hit", "max-age", "s-maxage"))
+    sensitive = bool(SENSITIVE_KEYS.search(anonymous.text))
+    same_body = own.normalized_body() == anonymous.normalized_body()
+    if own.status == anonymous.status == 200 and same_body and sensitive and shared_cache:
+        return Assessment(
+            Verdict.CANDIDATE, "Owned private response is anonymously cacheable", "high", 0.75,
+            "The controlled private response and anonymous response matched with shared-cache indicators. This is limited to an operator-owned object.",
+            evidence=anonymous.text[:500], evidence_id=anonymous.evidence_id,
+            required_next_validation="Confirm the cache key and anonymity with one controlled private marker; do not access another user's cached data.",
+            root_cause="private-response-cache-deception",
+        )
+    return Assessment(
+        Verdict.INCONCLUSIVE, "Cache deception prerequisites not established", "info", 0.4,
+        "The anonymous/baseline bodies, sensitivity or shared-cache behavior did not prove cache deception.",
+        evidence_id=anonymous.evidence_id,
+        required_next_validation="Use only an owned private object and compare cache key, response and cache headers.",
+        root_cause="cache-deception-unconfirmed",
+    )
+
+
+def csrf_form_review(response: ResponseSpec) -> Assessment:
+    low = response.text.lower()
+    has_token = any(marker in low for marker in ("csrf", "xsrf", "requestverificationtoken", "authenticity_token"))
+    samesite = response.header("Set-Cookie").lower()
+    if has_token or "samesite=strict" in samesite:
+        return Assessment(
+            Verdict.NEGATIVE, "CSRF controls observed", "info", 0.8,
+            "A CSRF token or strict SameSite control was observed in the reviewed response.",
+            evidence_id=response.evidence_id,
+        )
+    return Assessment(
+        Verdict.OBSERVATION, "CSRF protection requires browser-flow review", "info", 0.45,
+        "No obvious token was found in the reviewed form, but this does not establish a CSRF vulnerability or a state-changing exploit.",
+        evidence_id=response.evidence_id,
+        required_next_validation="Use an owned account and a synthetic cross-origin form to test the exact state-changing flow and cookie behavior.",
+        root_cause="csrf-review-unconfirmed",
+    )
+
+
+def upload_acceptance(response: ResponseSpec) -> Assessment:
+    location = response.header("Location")
+    if response.status in (200, 201, 202) and location:
+        return Assessment(
+            Verdict.OBSERVATION, "Benign text upload accepted", "info", 0.55,
+            "The server accepted a benign text upload and returned a resource location. Executable impact was not tested or established.",
+            evidence=location, evidence_id=response.evidence_id,
+            required_next_validation="Confirm the uploaded content type, storage location and access controls without uploading executable content.",
+            root_cause="upload-acceptance-unconfirmed",
+        )
+    return Assessment(
+        Verdict.NEGATIVE, "Benign text upload not accepted", "info", 0.8,
+        f"The upload returned HTTP {response.status} without an accepted resource location.",
+        evidence_id=response.evidence_id,
+    )
+
 def root_cause_fingerprint(vulnerability: str, request: RequestSpec) -> str:
     parts = urlsplit(request.url)
     path = UUID_RE.sub("{uuid}", NUMERIC_ID_RE.sub("{id}", parts.path or "/"))

@@ -15,6 +15,7 @@ class ModelPlanner:
         snapshot = engine.snapshot()
         state = {
             "target": snapshot["target"],
+            "operator_goals": snapshot.get("operator_goals", ""),
             "assets": snapshot["assets"][:60],
             "coverage": snapshot["coverage"][:60],
             "tasks": [
@@ -31,18 +32,21 @@ class ModelPlanner:
                 }
                 for finding in snapshot["findings"][:30]
             ],
+            "service_map": snapshot.get("service_map", {}),
+            "research_questions": snapshot.get("service_map", {}).get("hypotheses", [])[:30],
             "hypotheses": snapshot.get("hypotheses", [])[-40:],
             "experiments": snapshot.get("experiments", [])[-60:],
             "shared_facts": snapshot.get("facts", [])[-60:],
         }
         system = """You are REK's research coordinator directing an authorized vulnerability-research team.
-Propose up to 5 NEW, evidence-justified experiments from the supplied shared state. Do not run a checklist or repeat completed work.
-Return ONLY a JSON array. Each item must be:
-{"role":"autonomous-researcher|evidence-challenger|xss-reviewer|injection-reviewer|redirect-reviewer|cors-reviewer|misconfiguration-analyst|authorization-worker","skill":"methodology-name","goal":{"url":"https://scoped.example/path","parameter":"q","objective":"specific research objective","hypothesis":"falsifiable statement","experiment":"short experiment name","next_step":"decision after this result"},"rationale":"short evidence-based reason","competition_group":"optional shared hypothesis id","priority":1}
-Use autonomous-researcher with skill web-app-mapping for open-ended investigation of an observed application, route, script, or hypothesis. Use evidence-challenger with skill finding-evidence to independently disprove a candidate or competing hypothesis. Other roles must use their existing methodology skill from prior tasks.
-Give each autonomous worker one narrow objective and enough context to finish independently; workers start with fresh contexts. For a valuable uncertain hypothesis, assign two different experiments the same competition_group so their results can challenge each other.
-Prefer high-value application logic, tenant/authorization boundaries, SSO flows and observed APIs over generic headers or marketing pages. Prioritize untested assets and contradictions in prior experiments; terminate lines with repeated negative or inconclusive results.
-Use only targets and identity IDs present in state. Do not include commands, credentials, customer data, callbacks or targets outside the supplied state. Do not invent a vulnerability. If no useful new experiment remains, return []."""
+Think like an experienced application-security researcher, not a scanner. First understand the observed application, JavaScript and service map. Then choose only high-value, falsifiable questions that can change what the team does next.
+Operator goals are research priorities, never authorization to expand scope, use credentials, access user data or perform state changes. Follow relevant goals when evidence supports them; otherwise explain the limitation and choose a useful alternative.
+Return ONLY a JSON array of up to 5 NEW experiments. Do not repeat completed work, enumerate every endpoint/parameter, or issue a vulnerability-class checklist.
+Each item must be:
+{"role":"autonomous-researcher|evidence-challenger","skill":"web-app-mapping|finding-evidence","goal":{"url":"https://observed.example/path","objective":"one narrow evidence-seeking objective","hypothesis":"falsifiable statement","experiment":"short experiment name","next_step":"decision this result will inform","methods":["GET"]},"rationale":"specific observed evidence that justifies this work","competition_group":"optional shared hypothesis id","priority":1}
+Use autonomous-researcher with web-app-mapping for one focused application, JavaScript, service-flow, tenant, authorization, SSO, API or business-logic question. Use evidence-challenger with finding-evidence to independently disprove a candidate or competing explanation. Every autonomous-researcher proposal needs an observed in-scope URL and a falsifiable hypothesis. Every challenger needs a concrete candidate or experiment conflict.
+Prefer observed APIs, service boundaries, object ownership, SSO/OAuth returns, transaction logic and sensitive JavaScript flows. Downgrade marketing pages, fixed advertising redirects, hardening headers, generated canary URLs and generic reflection checks. Never propose state-changing routes, credential use, user-object enumeration, purchases, opt-ins, transfers, callbacks or targets outside state.
+For a valuable uncertain question, assign two different experiments the same competition_group so independent workers can challenge each other. Stop a line with repeated negative or inconclusive evidence unless new facts change the rationale. If no useful new experiment remains, return []."""
         response = self.client.chat(system, [user_text(json.dumps(state, default=str))], [])
         text = response.text.strip()
         if text.startswith("```"):
