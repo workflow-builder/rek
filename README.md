@@ -69,12 +69,13 @@ Runs are saved in `~/.rek`. Set `REK_HOME` to use another folder. Set `REK_PROGR
 
 ### Older scanners
 
-The scanner menu, `python3 rek.py -d example.com` and the playbooks need more packages. Their pinned versions don't install on Python 3.14, so create `.venv` with Python 3.12:
+The scanner menu, `python3 rek.py -d example.com` and the playbooks need more packages:
 
 ```bash
-python3.12 -m venv .venv
-.venv/bin/pip install -r requirements-console.txt -r requirements.txt
+.venv/bin/pip install -r requirements.txt
 ```
+
+On Python 3.14 some of these build from source, so the install can take a while.
 
 See the [recon toolkit guide](docs/legacy-guide.md) for every option.
 
