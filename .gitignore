@@ -8,6 +8,7 @@
 results/
 ui_runs/
 venv/
+.venv/
 pipelines/
 tools/
 http_results.csv
@@ -29,3 +30,44 @@ __pycache__/
 *.gif
 *.claude
 *.replit
+
+# Local notebook, exported session maps and feeds
+workspace.sqlite
+workspace.sqlite-*
+session-map*.html
+session-map*.json
+sessions.json
+!notebook/session_map/preview.png
+presence.sqlite
+presence.sqlite-*
+
+# Keep the synthetic previews, exclude local review exports
+!docs/review.png
+!docs/console.png
+!docs/resource-graph.png
+rek-workspace*.json
+rek-decisions*.json
+/demo-workspace.json
+/reviewed-workspace.json
+
+# Local maintainer decisions and agent knowledge graphs
+*.sqlite3
+*.sqlite3-*
+/rek_agent*.db
+/rek_agent*.db-*
+.rek-defense/
+
+# Local environments, run data, evidence and keys
+/rek/
+.rek/
+runs/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+.env.*
+!.env.example
+.pytest_cache/
+.coverage
+node_modules/
+nohup.out

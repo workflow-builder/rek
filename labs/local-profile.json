@@ -1,0 +1,42 @@
+{
+  "target": "http://127.0.0.1:5055",
+  "in_scope": ["127.0.0.1"],
+  "out_of_scope": [],
+  "execution": "comprehensive",
+  "allowed_methods": [],
+  "prohibited_methods": [],
+  "rate": {
+    "requests_per_second": 100,
+    "concurrency": 3,
+    "max_requests": 10000,
+    "time_window": ""
+  },
+  "identities": [
+    {
+      "id": "alice",
+      "role": "user",
+      "tenant": "acme",
+      "headers_env": "REK_LAB_ALICE_HEADERS",
+      "cookies_env": "",
+      "storage_state_env": "",
+      "objects": ["1"],
+      "notes": "Synthetic lab user Alice"
+    },
+    {
+      "id": "bob",
+      "role": "user",
+      "tenant": "globex",
+      "headers_env": "REK_LAB_BOB_HEADERS",
+      "cookies_env": "",
+      "storage_state_env": "",
+      "objects": ["2"],
+      "notes": "Synthetic lab user Bob"
+    }
+  ],
+  "approved_callbacks": [],
+  "source_repositories": [],
+  "supplied_binaries": [],
+  "notes": "Intentionally vulnerable synthetic loopback application. Never use this profile for an external target.",
+  "source": {"platform": "local-lab", "document": "labs/rek_lab.py"},
+  "version": 1
+}

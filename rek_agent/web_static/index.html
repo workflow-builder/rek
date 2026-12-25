@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>REK · Mission Control</title>
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('rek-theme')==='dark'?'dark':'light';}catch{document.documentElement.dataset.theme='light';}</script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.700L16 9.5"/></symbol>
+  <symbol id="i-active" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-8.5 6M12 7.500V12l3 2"/></symbol>
+  <symbol id="i-finding" viewBox="0 0 24 24"><path d="M6 21V4M6 4.500h12l-2.5 4 2.5 4H6"/></symbol>
+  <symbol id="i-failed" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="8"/><path d="M9.5 2.500h5M12 2.500v3M12 13.500l3-3"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><path d="M3 9.500h5v5H3zM16 3.500h5v5h-5zM16 15.500h5v5h-5zM8 12h4M16 6h-4v12h4"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="m3 6 4 4-4 4M11 7h10M11 13h10M3 19h18"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5 19 12 7 19.500z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14A8.5 8.5 0 1 1 10 3.500a7 7 0 0 0 10.5 10.500z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.5 12H22M5 5l1.7 1.700M17.3 17.3 19 19M5 19l1.7-1.700M17.3 6.7 19 5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2.5 6 2.5 6-2.500V18l-6 2.500L9 18l-6 2.500zM9 3.500V18M15 6v14.5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="M11.5 11.5 20 3M16 7l3 3"/></symbol>
+  <symbol id="i-redirect" viewBox="0 0 24 24"><path d="M4 20v-6a5 5 0 0 1 5-5h11M15 4l5 5-5 5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.500v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 5 3.5 7.5 7.5 9 4-1.5 7.5-4 7.5-9V6zM8.5 12l2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/></symbol>
+  <symbol id="i-agent" viewBox="0 0 24 24"><path d="M4 8h16v11H4zM12 8V4M9 13v1.500M15 13v1.5"/></symbol>
+  <symbol id="i-window" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 9.500h18"/></symbol>
+</svg>
+
+<header class="app-header">
+  <svg class="brand-logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M1 4h19c6 0 10 3 10 9 0 4-2 7-7 8l7 8h-9L10 16h10c2 0 3-1 3-3s-1-3-3-3H6zM2 14l7 8v7H2z"/></svg>
+  <span class="brand-name">REK</span>
+  <h1>Mission Control</h1>
+  <span class="header-target" title="Current target"><svg class="icon"><use href="#i-target"/></svg><span id="headerTarget">No target selected</span></span>
+  <div class="header-tools">
+    <span id="runStatus" class="run-status" role="status">idle</span>
+    <button id="pauseButton" class="icon-button" onclick="toggleRun()" aria-label="Pause run" title="Pause run" disabled><svg class="icon"><use href="#i-pause"/></svg></button>
+    <button id="stopButton" class="icon-button danger" onclick="stopRun()" aria-label="Stop run" title="Stop run" disabled><svg class="icon"><use href="#i-stop"/></svg></button>
+    <button id="themeButton" class="icon-button" onclick="toggleTheme()"><svg class="icon"><use href="#i-moon"/></svg></button>
+    <button id="startButton" class="primary" onclick="showView('setup')"><svg class="icon"><use href="#i-plus"/></svg><span>New research</span></button>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Mission control">
+  <button class="tab active" aria-current="page" data-view="home" onclick="showView('home')">Overview</button>
+  <button class="tab" data-view="programs" onclick="showView('programs')">Programs</button>
+  <button class="tab" data-view="resources" onclick="showView('resources')">Resource graph</button>
+  <button class="tab" data-view="findings" onclick="showView('findings')">Findings <b id="findingCount" class="nav-count">0</b></button>
+  <button class="tab" data-view="overview" onclick="showView('overview')">Agents</button>
+  <button class="tab" data-view="interactions" onclick="showView('interactions')">Timeline</button>
+  <button class="tab" data-view="traffic" onclick="showView('traffic')">Traffic</button>
+  <button class="tab" data-view="coverage" onclick="showView('coverage')">Coverage</button>
+  <button class="tab" data-view="browser" onclick="showView('browser')">Browser</button>
+  <button class="tab" data-view="report" onclick="showView('report')">Report</button>
+</nav>
+<div id="notice" class="notice" role="alert" hidden></div>
+
+<main>
+  <section id="view-home" class="view active">
+    <section class="panel sessions-panel">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-database"/></svg>Research sessions</h2><button class="text-button" onclick="loadSessions(true)">Refresh sessions</button></div>
+      <div id="currentSession" class="current-session muted">No session open. Your previous runs will remain available here.</div>
+      <div id="sessionList" class="session-list muted">Loading saved sessions…</div>
+      <p id="sessionFeedback" role="status" hidden></p>
+      <dialog id="deleteSessionDialog" aria-labelledby="deleteTitle" aria-describedby="deleteTarget deleteDetails deleteWarning">
+        <h2 id="deleteTitle">Delete this session?</h2>
+        <div class="delete-summary">
+          <b id="deleteTarget"></b>
+          <div id="deleteDetails" class="meta"></div>
+        </div>
+        <p id="deleteWarning">This permanently deletes the session and all its local evidence, including traffic, findings and reports. This cannot be undone.</p>
+        <p id="deleteError" role="alert" hidden></p>
+        <div class="head-actions">
+          <button id="cancelDelete" type="button" autofocus>Cancel</button>
+          <button id="confirmDelete" type="button">Delete session</button>
+        </div>
+      </dialog>
+    </section>
+    <div id="homeEmpty" class="panel empty-state">
+      <svg class="icon"><use href="#i-flow"/></svg>
+      <h2>No research run yet</h2>
+      <p class="muted">Choose an authorized target. Each agent, task and finding will appear here as it happens.</p>
+      <button class="primary" onclick="showView('setup')">Set up research</button>
+    </div>
+    <div id="homeLive" hidden>
+      <div id="metrics" class="metrics" aria-label="Run summary"></div>
+      <section class="panel">
+        <div class="section-head"><h2><svg class="icon"><use href="#i-flow"/></svg>Research flow</h2><div id="flowLegend" class="legend"></div></div>
+        <div id="flowMap" class="flow-map">
+          <svg id="flowWires" class="wires" aria-hidden="true"></svg>
+          <div class="flow-side">
+            <div id="flowGoals" class="flow-goals" role="group" aria-label="Research goals"></div>
+            <div id="flowRoles" class="flow-roles" role="group" aria-label="Agent roles"></div>
+          </div>
+          <div id="flowTasks" class="flow-tasks"></div>
+        </div>
+      </section>
+      <div class="lower">
+        <section class="panel">
+          <div class="section-head"><h2><svg class="icon"><use href="#i-list"/></svg>Activity</h2><span id="activityScope" class="meta">All agents</span></div>
+          <div id="homeActivity"></div>
+        </section>
+        <section class="panel">
+          <div class="section-head"><h2><svg class="icon"><use href="#i-pulse"/></svg>HTTP traffic</h2><button class="text-button" onclick="showView('traffic')">View requests</button></div>
+          <div id="trafficChart" class="traffic-chart"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-programs" class="view">
+    <section class="panel">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-target"/></svg>Target programs</h2><div class="head-actions"><button class="text-button" onclick="loadPrograms(true)">Refresh programs</button><button class="primary" onclick="showView('setup')"><svg class="icon"><use href="#i-plus"/></svg><span>New research</span></button></div></div>
+      <p class="muted">Saved engagement profiles. Selecting one fills the New research form with its target and scope; it never starts testing on its own.</p>
+      <div id="programList" class="program-list muted">Loading program profiles…</div>
+    </section>
+  </section>
+
+  <section id="view-resources" class="view">
+    <section class="panel">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-map"/></svg>Resource graph</h2><div id="resourceScope" class="head-actions"></div></div>
+      <div id="resourceMap" class="flow-map">
+        <svg id="resourceWires" class="wires" aria-hidden="true"></svg>
+        <div class="flow-side">
+          <div id="resourceTarget" class="flow-goals"></div>
+          <div id="resourceHosts" class="flow-roles" role="group" aria-label="Hosts"><p class="muted">Open or start a research session to see its resources.</p></div>
+        </div>
+        <div id="resourceNodes" class="flow-tasks"></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="section-head"><h2 id="resourceTitle">Details</h2><span id="resourceCount" class="meta"></span></div>
+      <div id="resourceItems" class="scroll tall"></div>
+    </section>
+  </section>
+
+  <section id="view-setup" class="view">
+    <section class="panel setup-panel">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-sliders"/></svg>New research</h2><span id="modelStatus" class="meta">Detecting model…</span></div>
+      <fieldset>
+        <legend>Target program</legend>
+        <p class="muted">Choose a saved program or use a custom target. Selection only fills the form; it does not start testing.</p>
+        <div class="setup-grid">
+          <label>Program<select id="programSelect" onchange="selectProgram()"><option value="">Custom target…</option></select></label>
+          <div id="programSummary" class="program-summary muted">No program selected.</div>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Scope</legend>
+        <p class="muted">Only enter targets you are authorized to test.</p>
+        <div class="setup-grid">
+          <label>Authorized target<input id="target" placeholder="example.com, *.example.com, or http://127.0.0.1:5055"></label>
+          <label>Additional scope (optional, one per line)<textarea id="scope" rows="2" placeholder="api.example.com&#10;*.example.net"></textarea></label>
+          <label class="setup-wide">Research goals (optional, one per line)<textarea id="goals" rows="3" placeholder="Prioritize account service boundaries&#10;Validate SSO redirects, avoid transaction endpoints"></textarea></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Run settings</legend>
+        <p class="muted">Defaults come from how this console was launched. Change them here for this run only.</p>
+        <div class="setup-grid">
+          <label>Execution profile<select id="setExecution" title="A saved program keeps its own level"></select></label>
+          <label>Parallel workers<input id="setWorkers" type="number" min="1" max="16" step="1"></label>
+          <label>Max pages crawled<input id="setPages" type="number" min="1" max="2000" step="1"></label>
+          <label>Crawl depth<input id="setDepth" type="number" min="0" max="12" step="1"></label>
+          <label>Max queued intents<input id="setIntents" type="number" min="1" max="5000" step="1"></label>
+          <label>Max hosts<input id="setHosts" type="number" min="1" max="500" step="1"></label>
+          <label>Research rounds<input id="setRounds" type="number" min="0" max="40" step="1"></label>
+          <label>Per-task token budget<input id="setTaskTokens" type="number" min="1000" max="500000" step="500"></label>
+          <label>Total token budget<input id="setTotalTokens" type="number" min="1000" max="5000000" step="1000"></label>
+          <label class="check"><input id="setAdaptive" type="checkbox"> Adaptive model planning</label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Decision model</legend>
+        <p class="muted">Optional. API keys stay in this console process and are never written to config or evidence.</p>
+        <div class="setup-grid">
+          <label>Provider<select id="modelProfile"><option value="auto">Auto · terminal/session or local</option><option value="local">Local Ollama</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option></select></label>
+          <label>Model name (optional)<input id="modelName" placeholder="auto-detect or provider default"></label>
+          <label>Custom base URL (optional)<input id="modelBase" placeholder="https://provider.example/v1"></label>
+          <label>API key (memory only)<input id="apiKey" type="password" autocomplete="off" placeholder="not written to disk or evidence"></label>
+        </div>
+        <button id="modelButton" onclick="configureModel()">Use this model</button>
+      </fieldset>
+      <div class="setup-actions"><button id="startResearchButton" class="primary" onclick="startHunt()">Start autonomous research</button></div>
+    </section>
+  </section>
+
+  <section id="view-overview" class="view">
+    <div class="split">
+      <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-agent"/></svg>Agent swarm</h2><span id="taskSummary" class="meta">No tasks</span></div>
+        <div class="scroll tall"><table class="task-table"><thead><tr><th>Task</th><th>Agent</th><th>Objective</th><th>Result</th><th>Status</th></tr></thead><tbody id="tasks"></tbody></table></div></section>
+      <section class="panel inspector"><div class="section-head"><h2>Task detail</h2></div><div id="taskDetail" class="drilldown muted">Select a task to see its objective, result and model usage.</div></section>
+    </div>
+    <div class="thirds">
+      <section class="panel"><div class="section-head"><h2>Shared facts</h2></div><div id="facts" class="scroll muted">Facts found by one agent are shared with the rest.</div></section>
+      <section class="panel"><div class="section-head"><h2>Live log</h2></div><div id="log" class="log scroll"></div></section>
+      <section class="panel"><div class="section-head"><h2>Methodology skills</h2></div><div id="skills" class="scroll muted">Loading…</div></section>
+    </div>
+  </section>
+
+  <section id="view-interactions" class="view">
+    <section class="panel">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-list"/></svg>Timeline <b id="interactionCount" class="nav-count">0</b></h2>
+        <div class="head-actions"><select id="interactionFilter" aria-label="Filter timeline" onchange="renderInteractions()"><option value="all">All events</option><option value="planner">Planner & hypotheses</option><option value="agent">Agents & tasks</option><option value="tool">Tools & traffic</option><option value="discovery">Shared discoveries</option><option value="validation">Challenges & validation</option><option value="finding">Findings & review</option><option value="system">Run controls</option></select><button onclick="clearInteractions()">Clear view</button></div></div>
+      <div id="interactionTimeline" class="timeline muted">No events yet.</div>
+    </section>
+  </section>
+
+  <section id="view-findings" class="view">
+    <div class="split">
+      <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-finding"/></svg>Findings</h2><span class="meta">Unconfirmed until you verify them</span></div>
+        <table><thead><tr><th>Severity</th><th>Finding</th><th>Status</th><th>Confidence</th><th>Evidence</th></tr></thead><tbody id="findings"></tbody></table></section>
+      <section class="panel inspector"><div class="section-head"><h2>Finding detail</h2></div><div id="findingDetail" class="drilldown muted">Select a finding to see its evidence, limitations and validation steps.</div></section>
+    </div>
+  </section>
+
+  <section id="view-traffic" class="view">
+    <div class="traffic-grid">
+      <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-pulse"/></svg>Captured exchanges</h2><button onclick="loadExchanges()">Refresh</button></div><div id="exchangeList" class="exchange-list muted">No traffic</div></section>
+      <section class="panel"><div class="section-head"><h2>Request and response</h2><button id="replayButton" onclick="replayExchange()" disabled>Replay request</button></div><div id="exchangeDetail" class="muted">Select an exchange.</div></section>
+    </div>
+  </section>
+
+  <section id="view-coverage" class="view">
+    <div class="split">
+      <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-target"/></svg>Asset coverage</h2><span id="coverageCount" class="meta">0% tested</span></div><table><thead><tr><th>Asset</th><th>Type</th><th>State</th><th>Findings</th></tr></thead><tbody id="coverage"></tbody></table></section>
+      <section class="panel inspector"><div class="section-head"><h2>Shared root causes</h2></div><div id="clusters" class="muted">No clusters</div></section>
+    </div>
+  </section>
+
+  <section id="view-browser" class="view">
+    <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-window"/></svg>Authenticated browser</h2><span id="browserStatus" class="meta">No browser session</span></div>
+      <div class="controls"><button class="primary" onclick="startBrowser()">Launch browser</button><label class="check"><input id="headless" type="checkbox" checked> Headless</label><span class="spacer"></span><button onclick="browserTakeover()">Take over</button><button onclick="browserHandback()">Hand back</button><button class="danger" onclick="stopBrowser()">Close</button></div>
+      <div class="controls"><input id="browserUrl" aria-label="URL" placeholder="http://127.0.0.1:5055/login"><button onclick="browserGoto()">Navigate</button><button onclick="browserCapture('content')">Capture DOM</button><button onclick="browserCapture('screenshot')">Screenshot</button><button onclick="browserCapture('cookies')">Encrypt cookies</button></div>
+      <pre id="browserOutput" class="report muted">Launch a browser to navigate, log in, capture evidence, or take over authentication.</pre><img id="browserScreenshot" alt="Browser screenshot" style="display:none">
+    </section>
+  </section>
+
+  <section id="view-report" class="view">
+    <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-doc"/></svg>Research report</h2><div class="head-actions"><button onclick="loadReport('json')">JSON</button><button onclick="loadReport('markdown')">Markdown</button><a id="downloadReport" href="#" download="report.md">Download Markdown</a></div></div><pre id="report" class="report muted">Run report is not ready.</pre></section>
+  </section>
+</main>
+<footer><span>Evidence stays local. REK never submits reports automatically.</span><span id="flowHint"></span></footer>
+<div id="chartTip" class="chart-tip" hidden></div>
+<script src="/static/flow.js"></script>
+<script src="/static/resources.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,6 +1,66 @@
 # Rek main driver 
 # Python Cross-Platform Edition by jackb898
 
+import sys
+
+
+def _rek_console_python():
+    """Use the project-local console environment without changing system Python."""
+    from pathlib import Path
+    import os
+
+    root = Path(__file__).resolve().parent
+    candidate = root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    console_command = len(sys.argv) == 1 or sys.argv[1:2] and sys.argv[1] in {"agent", "hunt"}
+    if candidate.is_file() and Path(sys.prefix).resolve() != (root / ".venv").resolve():
+        os.execv(str(candidate), [str(candidate), str(Path(__file__).resolve()), *sys.argv[1:]])
+    if console_command:
+        try:
+            import flask  # noqa: F401
+            import requests  # noqa: F401
+            import cryptography  # noqa: F401
+        except ModuleNotFoundError as exc:
+            raise SystemExit(
+                "The REK console environment is missing. Run: "
+                "python3 -m venv .venv && .venv/bin/pip install -r requirements-console.txt"
+            ) from exc
+
+
+_rek_console_python()
+
+# Scanner, notebook and maintenance modules live in their own folders.
+import os.path
+for _folder in ("review", "notebook", "scanners"):
+    sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), _folder))
+
+# With no arguments, launch the autonomous local research console. The legacy
+# interactive scanner menu remains available through --interactive.
+if __name__ == "__main__" and len(sys.argv) == 1:
+    from rek_agent.web import main as console_main
+    raise SystemExit(console_main(["--adaptive"]))
+
+# The local maintenance command runs without the optional scanner dependencies.
+if __name__ == "__main__" and sys.argv[1:2] == ["defend"]:
+    from rek_defend import main as defend_main
+    raise SystemExit(defend_main(sys.argv[2:]))
+
+# Agent commands share the lightweight entry point without loading legacy scanners.
+if __name__ == "__main__" and sys.argv[1:2] and sys.argv[1] in ("agent", "hunt"):
+    from rek_agent.cli import main as agent_main
+    arguments = sys.argv[2:] if sys.argv[1] == "agent" else sys.argv[1:]
+    raise SystemExit(agent_main(arguments))
+
+# The recon scanners need more packages than the console does.
+if __name__ == "__main__":
+    from importlib.util import find_spec
+    _missing = [name for name in ("urllib3", "dns", "httpx", "pandas", "termcolor", "requests", "bs4", "selenium",
+                                  "Wappalyzer", "tldextract", "aiohttp") if find_spec(name) is None]
+    if _missing:
+        raise SystemExit(
+            f"The REK scanners need more packages (missing: {', '.join(_missing)}).\n"
+            f"Run: {sys.executable} -m pip install -r requirements.txt"
+        )
+
 import warnings
 from urllib3.exceptions import NotOpenSSLWarning
 warnings.filterwarnings("ignore", category=NotOpenSSLWarning)
@@ -14,7 +74,6 @@ import os
 import json
 from typing import List, Set, Dict
 from urllib.parse import urlparse
-import sys
 import time
 import re
 from termcolor import colored
@@ -247,7 +306,9 @@ class SubdomainScanner:
 
         async def check_subdomain(subdomain: str):
             async with semaphore:
-                target = f"{subdomain}.{domain}"
+                # Entries may be bare labels or names that already include the domain
+                full_name = subdomain == domain or subdomain.endswith(f".{domain}")
+                target = subdomain if full_name else f"{subdomain}.{domain}"
                 try:
                     answers = resolver.resolve(target, 'A')
                     for rdata in answers:
@@ -389,27 +450,12 @@ class LLMAssistant:
         self.config_path = os.path.expanduser("~/.rek_llm_config.json")
 
     def _load_config(self) -> Dict:
-        if not os.path.exists(self.config_path):
-            return {}
-        try:
-            with open(self.config_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                return data if isinstance(data, dict) else {}
-        except Exception as e:
-            if not self.silent:
-                logger.warning(colored(f"Could not read LLM config: {e}", "yellow"))
-            return {}
+        from research_config import load_settings
+        return load_settings(self.config_path)
 
     def _save_config(self, config: Dict) -> None:
-        try:
-            with open(self.config_path, 'w', encoding='utf-8') as f:
-                json.dump(config, f, indent=2)
-            os.chmod(self.config_path, 0o600)
-            if not self.silent:
-                logger.info(colored(f"Saved LLM config to {self.config_path}", "green"))
-        except Exception as e:
-            if not self.silent:
-                logger.error(colored(f"Failed to save LLM config: {e}", "red"))
+        from research_config import save_settings
+        save_settings(self.config_path, config)
 
     def update_config(self, provider: str = None, model: str = None, local_url: str = None, remote_url: str = None, api_key: str = None):
         config = self._load_config()
@@ -422,7 +468,7 @@ class LLMAssistant:
         if remote_url:
             config['remote_url'] = remote_url
         if api_key:
-            config['api_key'] = api_key
+            raise ValueError("API keys are not saved; provide them through a protected environment.")
         self._save_config(config)
 
     def _call_ollama(self, prompt: str, model: str, base_url: str) -> str:
@@ -462,14 +508,14 @@ class LLMAssistant:
         model = model or config.get('model') or ('llama3.1' if provider == 'local' else 'gpt-4o-mini')
         local_url = local_url or config.get('local_url') or 'http://127.0.0.1:11434'
         remote_url = remote_url or config.get('remote_url') or 'https://api.openai.com/v1'
-        api_key = api_key or config.get('api_key') or os.getenv('OPENAI_API_KEY')
+        api_key = api_key or os.getenv('OPENAI_API_KEY')
 
         if provider == 'local':
             return self._call_ollama(prompt, model, local_url)
 
         if provider == 'remote':
             if not api_key:
-                raise ValueError("Remote provider selected but no API key was provided. Use --llm-api-key or configure it in menu option 7.")
+                raise ValueError("Remote provider selected but no API key was provided. Configure OPENAI_API_KEY in a protected environment.")
             return self._call_openai_compatible(prompt, model, remote_url, api_key)
 
         raise ValueError("Unsupported provider. Use 'local' or 'remote'.")
@@ -1155,7 +1201,7 @@ class ReconTool:
             print(
                 colored("1. ", "green") +
                 colored("Subdomain Enumeration", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("-d", "cyan") + " xyz.com " +
                 colored("-w", "cyan") + " subdomains.txt " +
                 colored("--dir-wordlist", "cyan") + " common.txt " +
@@ -1166,7 +1212,7 @@ class ReconTool:
             print(
                 colored("2. ", "green") +
                 colored("HTTP Status Checking", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("--input", "cyan") + " results.txt " +
                 colored("-o", "cyan") + " http_results.csv " +
                 colored("-t", "cyan") + " 15 " +
@@ -1175,7 +1221,7 @@ class ReconTool:
             print(
                 colored("3. ", "green") +
                 colored("Directory Scanning", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("--input", "cyan") + " http_results.csv " +
                 colored("--status", "cyan") + " 200,301 " +
                 colored("--dir-wordlist", "cyan") + " common.txt " +
@@ -1197,7 +1243,7 @@ class ReconTool:
             print(
                 colored("1. ", "green") +
                 colored("Search by Domain", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("--email-domain", "cyan") + " xyz.com " +
                 colored("-o", "cyan") + " email_results.csv " +
                 colored("--token", "cyan") + " ghp_xxx " +
@@ -1207,7 +1253,7 @@ class ReconTool:
             print(
                 colored("2. ", "green") +
                 colored("Search by Username or Organization", "light_green") + ": " +
-                colored("python3 rek-beta.py ", "green") +
+                colored("python3 rek.py ", "green") +
                 colored("--org", "cyan") + " microsoft " +
                 colored("-o", "cyan") + " email_results.csv " +
                 colored("--token", "cyan") + " ghp_xxx " +
@@ -1392,8 +1438,7 @@ class ReconTool:
         script_dir = os.path.dirname(os.path.abspath(__file__))
         playbook_dir = os.path.join(script_dir, "playbook")
         playbook_path = os.path.join(playbook_dir, playbook_script)
-        base = playbook_script.replace('rek-playbook', '').replace('.sh', '')
-        ext = '.py' if platform.system() == 'Windows' else '.sh'
+        base = playbook_script.replace('rek-playbook', '')
         install_script = os.path.join(playbook_dir, f"install-script{base}")
         tools_dir = os.path.join(script_dir, "tools")
         config_path = os.path.join(script_dir, "config.conf")
@@ -1488,13 +1533,7 @@ class ReconTool:
             return "llm"
         if args.email_domain or args.email_username or args.org:
             return "email"
-        if args.domain and not getattr(args, 'cloud_recon', False) and not getattr(args, 'github_dork', False) and not getattr(args, 'asn_recon', False):
-            return "subdomain"
-        if args.input and args.output and not args.status and not args.url:
-            return "http"
-        if (args.input and args.status) or args.url:
-            return "directory"
-        # Advanced tasks
+        # Explicit scanner flags win over the generic -d and --input tasks
         if getattr(args, 'cloud_recon', False):
             return "cloud_recon"
         if getattr(args, 'takeover', False):
@@ -1513,6 +1552,12 @@ class ReconTool:
             return "monitor"
         if getattr(args, 'start_api', False):
             return "start_api"
+        if args.domain:
+            return "subdomain"
+        if args.input and args.output and not args.status and not args.url:
+            return "http"
+        if (args.input and args.status) or args.url:
+            return "directory"
         return None
 
     def has_valid_args(self):
@@ -1632,7 +1677,7 @@ class ReconTool:
         print(colored("Example commands:", "yellow"))
         print(
             colored("  Subdomain Enumeration: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 rek.py ", "green") +
             colored("-d", "cyan") + " xyz.com " +
             colored("-w", "cyan") + " subdomains.txt " +
             colored("-t", "cyan") + " 15 " +
@@ -1643,7 +1688,7 @@ class ReconTool:
         )
         print(
             colored("  HTTP Status Checking: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 rek.py ", "green") +
             colored("--input", "cyan") + " results.txt " +
             colored("-o", "cyan") + " http_results.csv " +
             colored("-t", "cyan") + " 15 " +
@@ -1651,7 +1696,7 @@ class ReconTool:
         )
         print(
             colored("  Directory Scanning: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 rek.py ", "green") +
             colored("--input", "cyan") + " http_results.csv " +
             colored("--status", "cyan") + " 200,301 " +
             colored("--dir-wordlist", "cyan") + " common.txt " +
@@ -1661,7 +1706,7 @@ class ReconTool:
         )
         print(
             colored("  Email Search: ", "light_green") +
-            colored("python3 rek-beta.py ", "green") +
+            colored("python3 rek.py ", "green") +
             colored("--email-domain", "cyan") + " xyz.com " +
             colored("-o", "cyan") + " email_results.csv " +
             colored("--token", "cyan") + " ghp_xxx " +
@@ -1792,7 +1837,7 @@ class ReconTool:
             remote_url = input(colored("Remote URL (optional, e.g., https://api.openai.com/v1): ", "yellow")).strip() or None
             api_key = None
             if provider == 'remote':
-                api_key = input(colored("API key (optional if saved/env): ", "yellow")).strip() or None
+                api_key = input(colored("API key (optional if environment is configured): ", "yellow")).strip() or None
             try:
                 response = self.llm_assistant.ask(prompt, provider, model, local_url, remote_url, api_key)
                 print(colored("\nLLM Response:\n", "cyan", attrs=["bold"]))
@@ -1804,8 +1849,7 @@ class ReconTool:
             model = input(colored("Default model (optional): ", "yellow")).strip() or None
             local_url = input(colored("Default local URL (optional): ", "yellow")).strip() or None
             remote_url = input(colored("Default remote URL (optional): ", "yellow")).strip() or None
-            api_key = input(colored("Default remote API key (optional): ", "yellow")).strip() or None
-            self.llm_assistant.update_config(provider, model, local_url, remote_url, api_key)
+            self.llm_assistant.update_config(provider, model, local_url, remote_url)
             print(colored("LLM configuration updated.", "green"))
         elif choice == '4':
             return
@@ -1967,7 +2011,7 @@ class ReconTool:
         """Start the REK REST API server."""
         try:
             from rek_api import start_api_server
-            host = input(colored("[?] Host (default: 0.0.0.0): ", "yellow")).strip() or "0.0.0.0"
+            host = input(colored("[?] Host (default: 127.0.0.1): ", "yellow")).strip() or "127.0.0.1"
             port_str = input(colored("[?] Port (default: 8080): ", "yellow")).strip() or "8080"
             try:
                 port = int(port_str)
@@ -2044,7 +2088,7 @@ class ReconTool:
                     monitor.start(domains)
             elif task == "start_api":
                 from rek_api import start_api_server
-                start_api_server(host='0.0.0.0', port=getattr(self.args, 'api_port', 8080))
+                start_api_server(host='127.0.0.1', port=getattr(self.args, 'api_port', 8080))
             return
 
         while True:
@@ -2172,11 +2216,14 @@ General Options:
     -h, --help               Show this help message
 
 EXAMPLES:
-    # Interactive mode
+    # Autonomous local research console (target, model and agent activity)
     python3 rek.py
 
+    # Legacy interactive scanner menu
+    python3 rek.py --interactive
+
     # Subdomain enumeration
-    python3 rek.py -d example.com -w wordlists/subdomains.txt --token ghp_xxx
+    python3 rek.py -d example.com -w wordlists/subdomains-top5000.txt --token ghp_xxx
 
     # HTTP status checking
     python3 rek.py --input results.txt -o http_results.csv -t 15 -c 100
@@ -2202,6 +2249,7 @@ For more information, visit: https://github.com/your-repo/rek-toolkit
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="rek - Recon Tool for bug bounty hunting", add_help=False)
+    parser.add_argument('--interactive', action='store_true', help="Use the legacy interactive scanner menu instead of the research console")
     parser.add_argument('-h', '--help', action='store_true', help="Show detailed help message")
     parser.add_argument('-d', '--domain', help="Domain for subdomain enumeration (e.g., xyz.com)")
     parser.add_argument('--email-domain', help="Domain for email search (e.g., xyz.com)")

@@ -1,0 +1,128 @@
+"""Runtime model selection for the local console.
+
+Non-secret selections may use ~/.rek/agent.json. Browser-supplied API keys are
+placed only in this process's environment; this module never writes credentials.
+"""
+from __future__ import annotations
+
+import os
+from typing import Optional
+
+import requests
+
+from .config import AgentConfig
+
+_ENV_SELECTION_KEYS = (
+    "REK_LLM_PROVIDER", "REK_LLM_MODEL", "REK_LLM_BASE_URL", "REK_LLM_API_KEY_ENV",
+)
+_PROVIDER_DEFAULTS = {
+    "local": ("ollama", "http://127.0.0.1:11434", ""),
+    "ollama": ("ollama", "http://127.0.0.1:11434", ""),
+    "openrouter": ("openai", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
+    "openai": ("openai", "https://api.openai.com/v1", "OPENAI_API_KEY"),
+    "anthropic": ("anthropic", "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
+}
+_MODEL_DEFAULTS = {
+    "anthropic": "claude-sonnet-5-5",
+}
+
+
+def local_models(base_url: str = "http://127.0.0.1:11434") -> list[str]:
+    try:
+        response = requests.get(base_url.rstrip("/") + "/api/tags", timeout=(0.5, 1.5))
+        if response.status_code != 200:
+            return []
+        data = response.json()
+        return sorted({str(item.get("name")) for item in data.get("models", []) if item.get("name")})
+    except (requests.RequestException, ValueError, TypeError):
+        return []
+
+
+def status() -> dict:
+    config = AgentConfig.load()
+    active = config.resolve_chain()
+    return {
+        "active": [
+            {"name": profile.name, "provider": profile.provider, "model": profile.model,
+             "base_url": profile.base_url, "has_key": bool(profile.api_key)}
+            for profile in active
+        ],
+        "profiles": [
+            {"name": profile.name, "provider": profile.provider, "model": profile.model,
+             "base_url": profile.base_url, "has_key": bool(profile.api_key)}
+            for profile in config.profiles.values()
+        ],
+        "local_models": local_models(),
+        "credential_storage": "process memory only; keys are never saved by the console",
+    }
+
+
+def _set_env_profile(provider: str, model: str, base_url: str, key_env: str = "") -> None:
+    os.environ["REK_LLM_PROVIDER"] = provider
+    os.environ["REK_LLM_MODEL"] = model
+    os.environ["REK_LLM_BASE_URL"] = base_url
+    os.environ["REK_LLM_PROFILE"] = "env"
+    if key_env:
+        os.environ["REK_LLM_API_KEY_ENV"] = key_env
+    else:
+        os.environ.pop("REK_LLM_API_KEY_ENV", None)
+
+
+def configure(body: dict) -> dict:
+    requested = str(body.get("profile") or body.get("provider") or "auto").strip().lower()
+    model = str(body.get("model") or "").strip()
+    base_url = str(body.get("base_url") or "").strip()
+    api_key = str(body.get("api_key") or "")
+    config = AgentConfig.load()
+
+    if requested == "auto":
+        if (
+            any(os.environ.get(key) for key in _ENV_SELECTION_KEYS)
+            or os.environ.get("REK_LLM_PROFILE") or config.chain != ["local"]
+        ):
+            return status()
+        for candidate, env_name in (
+            ("openrouter", "OPENROUTER_API_KEY"),
+            ("openai", "OPENAI_API_KEY"),
+            ("anthropic", "ANTHROPIC_API_KEY"),
+        ):
+            if os.environ.get(env_name):
+                requested = candidate
+                break
+        else:
+            requested = "local"
+
+    if requested in config.profiles and requested not in _PROVIDER_DEFAULTS:
+        for key in _ENV_SELECTION_KEYS:
+            os.environ.pop(key, None)
+        os.environ["REK_LLM_PROFILE"] = requested
+        return status()
+
+    if requested not in _PROVIDER_DEFAULTS:
+        raise ValueError("provider must be auto, local, ollama, openrouter, openai, or anthropic")
+
+    provider, default_base, default_key_env = _PROVIDER_DEFAULTS[requested]
+    base_url = base_url or default_base
+    if provider == "ollama":
+        available = local_models(base_url)
+        preferred = next((name for name in available if "32k" in name.lower()), available[0] if available else "")
+        model = model or preferred or config.profiles["local"].model
+        _set_env_profile(provider, model, base_url)
+        return status()
+
+    key_env = default_key_env
+    if api_key:
+        os.environ[key_env] = api_key
+    if not os.environ.get(key_env):
+        raise ValueError(f"an API key is required for {requested}; enter it or choose auto/local")
+    if not model:
+        model = (
+            config.profiles[requested].model if requested in config.profiles
+            else _MODEL_DEFAULTS.get(requested, "")
+        )
+    if not model:
+        raise ValueError("model is required for a remote provider")
+    from .config import Profile
+    Profile(name="console-selection", provider=provider, model=model, base_url=base_url, api_key_env=key_env)
+    _set_env_profile(provider, model, base_url, key_env)
+    return status()

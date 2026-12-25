@@ -1,0 +1,22 @@
+[
+  {
+    "issue": "ATL-248",
+    "type": "check",
+    "actor": "Atlas CI",
+    "at": "2025-10-16T09:10:00Z",
+    "revision": "8f2c1a4",
+    "name": "Round-trip comparison",
+    "result": "pass",
+    "reference": "Build 248 · job 3"
+  },
+  {
+    "issue": "ATL-224",
+    "type": "check",
+    "actor": "Atlas CI",
+    "at": "2025-10-16T09:11:00Z",
+    "revision": "3ad14fe",
+    "name": "Regression suite",
+    "result": "fail",
+    "reference": "Build 224 · rerun 2"
+  }
+]

@@ -1,0 +1,3 @@
+Fictional configuration review
+Retention: undocumented
+This is an illustration. No external system was contacted.

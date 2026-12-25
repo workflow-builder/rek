@@ -310,7 +310,7 @@ cloud_asset_discovery() {
     echo -e "${YELLOW}[*] Running cloud bucket enumeration via Python module...${NC}"
     python3 -c "
 import sys, os
-sys.path.insert(0, '$WORKING_DIR')
+sys.path.insert(0, '$WORKING_DIR/scanners')
 try:
     from rek_cloud_recon import CloudRecon
     recon = CloudRecon(timeout=10, concurrency=50, silent=False)
@@ -439,7 +439,7 @@ asn_expansion() {
         echo -e "${YELLOW}[*] asnmap not found, using Python ASN module...${NC}"
         python3 -c "
 import sys
-sys.path.insert(0, '$WORKING_DIR')
+sys.path.insert(0, '$WORKING_DIR/scanners')
 try:
     from rek_asn import ASNRecon
     recon = ASNRecon(timeout=15, silent=False)
@@ -484,7 +484,7 @@ takeover_detection() {
     echo -e "${YELLOW}[*] Running Python takeover checker...${NC}"
     python3 -c "
 import sys
-sys.path.insert(0, '$WORKING_DIR')
+sys.path.insert(0, '$WORKING_DIR/scanners')
 try:
     from rek_takeover import TakeoverDetector
     detector = TakeoverDetector(timeout=10, concurrency=50, silent=False)
@@ -506,7 +506,7 @@ favicon_fingerprinting() {
 
     python3 -c "
 import sys
-sys.path.insert(0, '$WORKING_DIR')
+sys.path.insert(0, '$WORKING_DIR/scanners')
 try:
     from rek_favicon import FaviconScanner
     scanner = FaviconScanner(timeout=10, concurrency=30, silent=False)
@@ -527,7 +527,7 @@ headers_audit() {
 
     python3 -c "
 import sys, re
-sys.path.insert(0, '$WORKING_DIR')
+sys.path.insert(0, '$WORKING_DIR/scanners')
 sys.modules.setdefault('re', re)
 try:
     from rek_headers_audit import HeadersAuditor
@@ -660,7 +660,7 @@ parameter_discovery() {
     echo -e "${YELLOW}[*] Running Python param discovery...${NC}"
     python3 -c "
 import sys
-sys.path.insert(0, '$WORKING_DIR')
+sys.path.insert(0, '$WORKING_DIR/scanners')
 try:
     from rek_param_discovery import ParamDiscovery
     disco = ParamDiscovery(timeout=10, concurrency=15, silent=False)
@@ -730,7 +730,7 @@ github_dorking() {
 
     python3 -c "
 import sys
-sys.path.insert(0, '$WORKING_DIR')
+sys.path.insert(0, '$WORKING_DIR/scanners')
 try:
     from rek_github_dorking import GitHubDorker
     dorker = GitHubDorker(token='$GITHUB_API_TOKEN', timeout=15, silent=False)
