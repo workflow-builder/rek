@@ -206,6 +206,55 @@ class EvidenceRecorder:
             agent_id=agent_id, task_id=task_id,
         )
 
+    def record_local_exec(
+        self, *, target_label: str, argv: list, exit_code: int,
+        stdout: bytes, stderr: bytes, request_extra: dict, response_extra: dict,
+        elapsed_ms: float, timed_out: bool = False, agent_id: str = "", task_id: str = "",
+    ) -> int:
+        """Record a sandboxed local CLI execution into the native evidence store.
+
+        Reuses http-request/http-response artifact kinds so replay_request() and
+        full_response() work unchanged; full_response()['body'] is exact stdout+stderr.
+        """
+        label = str(target_label)[:120]
+        bundle_bytes = json.dumps(request_extra, sort_keys=True, default=str).encode("utf-8")
+        import hashlib as _hashlib
+        req_url = f"local-exec://{label}/{_hashlib.sha256(bundle_bytes).hexdigest()[:16]}"
+        req_body_id = self.store.put(bundle_bytes or b"{}", "http-request-body", {"task_id": task_id}).id
+        request_artifact = self.store.put(json.dumps({
+            "method": "LOCAL_EXEC", "url": req_url, "headers": {}, "body_artifact": req_body_id,
+            **request_extra,
+        }, ensure_ascii=False, default=str), "http-request", {"task_id": task_id}).id
+
+        combined = (stdout or b"") + (b"\n" if stdout and stderr else b"") + (stderr or b"")
+        text = combined.decode("utf-8", errors="replace")
+        response_body_artifact = self.store.put(combined, "http-response-body", {"task_id": task_id}).id
+        response_artifact = self.store.put(json.dumps({
+            "status": int(exit_code), "url": req_url,
+            "headers": {
+                "X-REK-Exit-Code": str(int(exit_code)),
+                "X-REK-Timed-Out": str(bool(timed_out)).lower(),
+            },
+            "body_artifact": response_body_artifact, "elapsed_ms": elapsed_ms,
+            **response_extra,
+        }, ensure_ascii=False, default=str), "http-response", {"task_id": task_id}).id
+        return self.graph.record_exchange(
+            "local-exec", req_url,
+            {
+                "method": "LOCAL_EXEC", "url": req_url, "headers": {},
+                "artifact": request_artifact, "body_artifact": req_body_id,
+                "body_size": len(bundle_bytes), "argv": list(argv)[:80],
+            },
+            {
+                "status": int(exit_code), "url": req_url,
+                "headers": {"X-REK-Exit-Code": str(int(exit_code))},
+                "artifact": response_artifact, "body_artifact": response_body_artifact,
+                "body_size": len(combined), "elapsed_ms": elapsed_ms,
+                "body_preview": text[:4000], "timed_out": bool(timed_out),
+            },
+            agent_id=agent_id, task_id=task_id,
+        )
+
     def replay_request(self, exchange_id: int) -> dict:
         exchange = self.graph.get_exchange(exchange_id)
         if not exchange:

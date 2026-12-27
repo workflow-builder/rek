@@ -39,6 +39,9 @@ class RunContext:
     method_allowed: Callable[[str], bool] = lambda method: True
     execution_gateway: Optional[object] = None
     research_context: Optional[object] = None
+    oob: Optional[object] = None
+    mcp: Optional[object] = None
+    identities: List = field(default_factory=list)
 
 
 @dataclass
@@ -631,6 +634,132 @@ def _h_graph_summary(args: dict, ctx: RunContext) -> str:
     return json.dumps(ctx.graph.summary(), indent=2)
 
 
+def _two_urls(args: dict) -> List[str]:
+    return [args.get("baseline_url", ""), args.get("test_url", "")]
+
+
+def _h_nuclei_scan(args: dict, ctx: RunContext) -> str:
+    if not ctx.allow_experiments:
+        raise ToolError("nuclei scanning is disabled by this execution profile")
+    from .nuclei_scan import run_nuclei, SEVERITIES
+
+    targets = args.get("targets") or ([args["url"]] if args.get("url") else [])
+    if not targets:
+        raise ToolError("provide a url or a list of targets")
+    severities = args.get("severities") or list(SEVERITIES)
+    result = run_nuclei(
+        targets, ctx.scope, severities=severities, tags=args.get("tags", ""),
+        rate_limit=int(args.get("rate_limit", 20)), concurrency=int(args.get("concurrency", 10)),
+        timeout=int(args.get("timeout", 180)),
+    )
+    evidence_id = ctx.graph.record_exchange(
+        "nuclei_scan", str(targets[0]), {"targets": targets, "tags": args.get("tags", "")},
+        result, agent_id=ctx.agent_id, task_id=ctx.task_id,
+    )
+    result["evidence_id"] = evidence_id
+    result["note"] = "Untrusted scanner metadata. Reproduce and bind each match to captured evidence before reporting."
+    return json.dumps(result, indent=2)
+
+
+def _h_auth_matrix(args: dict, ctx: RunContext) -> str:
+    if ctx.web_methods is None:
+        raise ToolError("authorization experiments are unavailable in this worker")
+    if len(ctx.identities or []) < 2:
+        raise ToolError("auth-matrix requires at least two operator-owned identities in the engagement profile")
+    from .offensive import AuthMatrix
+
+    urls = args.get("urls") or ([args["url"]] if args.get("url") else [])
+    matrix = AuthMatrix(ctx.web_methods, ctx.identities)
+    result = matrix.run(
+        urls, private_markers=args.get("private_markers"),
+        agent_id=ctx.agent_id, task_id=ctx.task_id,
+    )
+    return json.dumps(result, indent=2)
+
+
+def _h_race_probe(args: dict, ctx: RunContext) -> str:
+    if ctx.research_http is None:
+        raise ToolError("the scoped HTTP client is unavailable in this worker")
+    from .offensive import race_probe
+
+    result = race_probe(
+        ctx.research_http, _http_target(args)[0], method=args.get("method", "GET"),
+        headers=args.get("headers"), count=int(args.get("count", 8)),
+        agent_id=ctx.agent_id, task_id=ctx.task_id,
+    )
+    return json.dumps(result, indent=2)
+
+
+def _h_timing_probe(args: dict, ctx: RunContext) -> str:
+    if ctx.research_http is None:
+        raise ToolError("the scoped HTTP client is unavailable in this worker")
+    from .offensive import timing_probe
+
+    result = timing_probe(
+        ctx.research_http, args.get("baseline_url", ""), args.get("test_url", ""),
+        samples=int(args.get("samples", 5)), headers=args.get("headers"),
+        agent_id=ctx.agent_id, task_id=ctx.task_id,
+    )
+    return json.dumps(result, indent=2)
+
+
+def _h_oob_register(args: dict, ctx: RunContext) -> str:
+    if ctx.oob is None:
+        raise ToolError("the OOB callback listener is unavailable in this worker")
+    return json.dumps(ctx.oob.register(), indent=2)
+
+
+def _h_oob_poll(args: dict, ctx: RunContext) -> str:
+    if ctx.oob is None:
+        raise ToolError("the OOB callback listener is unavailable in this worker")
+    token = args.get("token", "")
+    if not token:
+        raise ToolError("a token from oob_register is required")
+    hits = ctx.oob.hits(token)
+    return json.dumps({"token": token, "hits": hits, "count": len(hits),
+                       "confirmed": bool(hits)}, indent=2)
+
+
+def _h_knowledge_lookup(args: dict, ctx: RunContext) -> str:
+    from .knowledge_pack import lookup
+
+    return json.dumps(lookup(args.get("query", ""), int(args.get("limit", 5))), indent=2)
+
+
+def _h_mcp_status(args: dict, ctx: RunContext) -> str:
+    if ctx.mcp is None:
+        return json.dumps({"enabled": False, "note": "MCP is not configured for this run."}, indent=2)
+    return json.dumps(ctx.mcp.status(), indent=2)
+
+
+def _h_mcp_list_tools(args: dict, ctx: RunContext) -> str:
+    if ctx.mcp is None or not ctx.mcp.enabled:
+        raise ToolError("no MCP servers are configured (see docs/mcp.md)")
+    return json.dumps(ctx.mcp.list_tools(), indent=2)
+
+
+def _h_mcp_call(args: dict, ctx: RunContext) -> str:
+    if ctx.mcp is None or not ctx.mcp.enabled:
+        raise ToolError("no MCP servers are configured (see docs/mcp.md)")
+    server = args.get("server", "")
+    tool = args.get("tool", "")
+    arguments = args.get("arguments") or {}
+    if not server or not tool:
+        raise ToolError("server and tool are required")
+    if not isinstance(arguments, dict):
+        raise ToolError("arguments must be an object")
+    # Any URL/host-like string argument must stay inside the authorized scope.
+    bad = set(ctx.scope.check(json.dumps(arguments)))
+    if bad:
+        raise ToolError("MCP arguments reference out-of-scope targets: " + ", ".join(sorted(bad)))
+    result = ctx.mcp.call(server, tool, arguments)
+    evidence_id = ctx.graph.record_exchange(
+        "mcp_call", f"{server}:{tool}", {"server": server, "tool": tool, "arguments": arguments},
+        result, agent_id=ctx.agent_id, task_id=ctx.task_id,
+    )
+    return json.dumps({"server": server, "tool": tool, "result": result, "evidence_id": evidence_id}, indent=2)
+
+
 def build_default_registry() -> ToolRegistry:
     reg = ToolRegistry()
     reg.register(Tool(
@@ -761,6 +890,73 @@ def build_default_registry() -> ToolRegistry:
         handler=_h_class_experiment, active=True, source="class-experiment",
         autonomous_when=_safe_http, target_extractor=_http_target,
     ))
+    reg.register(Tool(
+        name="nuclei_scan",
+        description=(
+            "Run the bundled nuclei template engine against in-scope targets and turn matches into "
+            "evidence-backed facts. Metadata severities only; filter by safe tags. Reproduce each match."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"}, "targets": {"type": "array", "items": {"type": "string"}},
+                "severities": {"type": "array", "items": {"type": "string"}},
+                "tags": {"type": "string"},
+            },
+        },
+        handler=_h_nuclei_scan, active=True, source="nuclei",
+        target_extractor=lambda args: args.get("targets") or [args.get("url", "")],
+    ))
+    reg.register(Tool(
+        name="auth_matrix",
+        description=(
+            "Diff authorization across operator-owned identities for one or more routes. A cell is a "
+            "candidate only when one identity reads another's private content. Requires two test identities."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"}, "urls": {"type": "array", "items": {"type": "string"}},
+                "private_markers": {"type": "array", "items": {"type": "string"}},
+            },
+        },
+        handler=_h_auth_matrix, active=True, source="auth-matrix",
+        target_extractor=lambda args: args.get("urls") or [args.get("url", "")],
+    ))
+    reg.register(Tool(
+        name="race_probe",
+        description=(
+            "Fire up to 20 identical requests concurrently and report outcome divergence as a race-condition "
+            "signal. Turbo permits GET only; state-changing methods require approval. Reproduce before reporting."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"}, "method": {"type": "string", "default": "GET"},
+                "headers": {"type": "object"}, "count": {"type": "integer", "default": 8},
+            },
+            "required": ["url"],
+        },
+        handler=_h_race_probe, active=True, source="race-probe",
+        autonomous_when=_safe_http, target_extractor=_http_target,
+    ))
+    reg.register(Tool(
+        name="timing_probe",
+        description=(
+            "Measure the median timing differential between a baseline and a test URL over a few samples. A "
+            "consistent positive delta is a timing side-channel signal (blind SQLi, user enumeration, auth oracle)."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "baseline_url": {"type": "string"}, "test_url": {"type": "string"},
+                "samples": {"type": "integer", "default": 5},
+            },
+            "required": ["baseline_url", "test_url"],
+        },
+        handler=_h_timing_probe, active=True, source="timing-probe",
+        autonomous_when=lambda args: True, target_extractor=_two_urls,
+    ))
 
     def passive(name, description, schema, handler):
         reg.register(Tool(name=name, description=description, input_schema=schema, handler=handler, active=False))
@@ -825,4 +1021,40 @@ def build_default_registry() -> ToolRegistry:
     passive("graph_summary", "Return asset, evidence, task and finding counts.", {
         "type": "object", "properties": {},
     }, _h_graph_summary)
+    passive("oob_register", "Mint a unique loopback out-of-band callback URL/marker to prove SSRF, XXE or blind interaction.", {
+        "type": "object", "properties": {},
+    }, _h_oob_register)
+    passive("oob_poll", "Check a registered OOB token for recorded callbacks. A hit confirms a server-initiated request.", {
+        "type": "object", "properties": {"token": {"type": "string"}}, "required": ["token"],
+    }, _h_oob_poll)
+    passive("knowledge_lookup", "Look up an offline weakness-class reference (CWE, how to prove it, authoritative links).", {
+        "type": "object", "properties": {
+            "query": {"type": "string"}, "limit": {"type": "integer", "default": 5},
+        }, "required": ["query"],
+    }, _h_knowledge_lookup)
+    passive("mcp_status", "Report configured Model Context Protocol servers and their connection state.", {
+        "type": "object", "properties": {},
+    }, _h_mcp_status)
+    passive("mcp_list_tools", "List the tools exposed by connected MCP servers (e.g. Ghidra, rea, SAST, ScopeSentry).", {
+        "type": "object", "properties": {},
+    }, _h_mcp_list_tools)
+    passive("mcp_call", "Call a tool on a configured MCP server. String arguments are scope-checked before leaving REK.", {
+        "type": "object", "properties": {
+            "server": {"type": "string"}, "tool": {"type": "string"}, "arguments": {"type": "object"},
+        }, "required": ["server", "tool"],
+    }, _h_mcp_call)
+    from .guardian import register_handoff_tool
+    from .intel import register_intel_tools
+    from .exploit_sandbox import register_sandbox_tool
+
+    register_intel_tools(reg)
+    register_sandbox_tool(reg)
+    register_handoff_tool(reg)
+    from .exploit_runtime import register_runtime_tools
+    from .orchestration import register_orchestration_tools
+    from .local_target import register_local_target_tools
+
+    register_runtime_tools(reg)
+    register_orchestration_tools(reg)
+    register_local_target_tools(reg)
     return reg

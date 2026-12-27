@@ -149,12 +149,13 @@ const Flow = (() => {
     const editor = index => `<form class="role goal goal-editor" data-goal-form><label for="goalText">${index < goals.length ? 'Edit goal' : 'New goal'}</label><textarea id="goalText" rows="3" maxlength="4000" placeholder="Prioritize SSO redirect validation">${esc(goals[index] || '')}</textarea><div class="goal-actions"><button class="primary">Save goal</button><button type="button" data-goal-cancel>Cancel</button>${index < goals.length ? '<button type="button" class="danger" data-goal-remove>Remove</button>' : ''}</div><p id="goalError" class="meta" role="alert"></p></form>`;
     const stopped = state.done && state.status === 'cancelled';
     const note = stopped ? 'This run was stopped. Goals cannot change it.'
-      : state.done ? 'This session has ended. Saving a goal adds it to the session notes. It won’t start a run.'
-      : 'Goals guide future planning. Saving one won’t start a separate task.';
-    const html = `<div class="role goal">${box('Main goal', 'Research ' + (state.target || 'the target'))}</div>`
-      + goals.map((goal, index) => goalEdit === index ? editor(index) : `<button class="role goal" data-goal="${index}" title="${esc(goal)}"${stopped ? ' disabled' : ''}>${box('Custom goal', goal)}</button>`).join('')
+      : state.done ? 'Saving a new or changed goal queues scoped research tasks and resumes this session automatically.'
+      : 'Saving a goal queues scoped research tasks (JS/source-map analysis, observed-parameter checks and API differentials) that run alongside current work.';
+    const customInner = goals.map((goal, index) => goalEdit === index ? editor(index) : `<button class="role goal" data-goal="${index}" title="${esc(goal)}"${stopped ? ' disabled' : ''}>${box('Custom goal', goal)}</button>`).join('')
       + (goalEdit === goals.length ? editor(goals.length) : editable && !stopped ? `<button class="role more" data-goal="${goals.length}">${icon('plus')}Add goal</button>` : '')
       + (goals.length || goalEdit !== null ? `<p class="meta goal-note">${note}</p>` : '');
+    const html = `<div class="role goal">${box('Main goal', 'Research ' + (state.target || 'the target'))}</div>`
+      + (goals.length || goalEdit !== null ? `<details class="custom-goals-details"${goalEdit !== null ? ' open' : ''}><summary>Custom goals (${goals.length})</summary><div class="custom-goals-body">${customInner}</div></details>` : '');
     /* Leave the boxes alone while someone is typing, and when nothing changed. */
     if (html === goalHtml || (goalEdit !== null && $('goalText') && goalHtml.includes('data-goal-form'))) return;
     goalHtml = html;
@@ -178,7 +179,14 @@ const Flow = (() => {
       const saved = await api(`/api/agent/${run}/goals`, { method: 'POST', body: JSON.stringify({ goals: goals.join('\n') }) });
       if (last?.run_id !== run) return;
       last.research_direction = saved.research_direction;
+      if (saved.resumed || saved.running) last.done = false;
       editGoal(null);
+      if (typeof notify === 'function') {
+        notify(saved.queued
+          ? `Queued ${saved.queued} scoped research task${saved.queued === 1 ? '' : 's'} for your goal${saved.running || saved.resumed ? ' — research is running' : ''}.`
+          : 'Goal saved. Matching tasks were already queued or this direction was cleared.');
+      }
+      if (typeof refresh === 'function') setTimeout(() => refresh(), 300);
     } catch (error) {
       if ($('goalError')) $('goalError').textContent = error.message;
       buttons.forEach(button => { button.disabled = false; });
@@ -230,7 +238,8 @@ const Flow = (() => {
     });
     const strands = [], lines = [], rails = [], dots = [];
     const place = node => { const rect = node.getBoundingClientRect(); return { left: rect.left - box.left, y: rect.top + rect.height / 2 - box.top }; };
-    lines.push(spine([...$('flowGoals').querySelectorAll('.goal')].map(place), [...$('flowRoles').querySelectorAll('.role')].map(place)));
+    const visBox = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    lines.push(spine([...$('flowGoals').querySelectorAll('.goal')].filter(visBox).map(place), [...$('flowRoles').querySelectorAll('.role')].filter(visBox).map(place)));
     map.querySelectorAll('[data-group]').forEach(group => {
       const key = group.dataset.group, rect = group.getBoundingClientRect();
       const x = rect.left - box.left - 16, top = rect.top - box.top + 2, height = rect.height - 4;

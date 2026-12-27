@@ -92,12 +92,15 @@ class ResourceEndpointTests(unittest.TestCase):
         self.assertIn("task:surface-mapper", [node["key"] for node in data["nodes"]])
 
     def test_goals_can_be_cleared_but_not_omitted(self):
+        from unittest.mock import patch
+
         path = f"/api/agent/{self.run_id}/goals"
         notes = self.engine.profile.notes
-        self.assertEqual(self.client.post(path, json={"goals": "First\nSecond"}, headers=self.headers).status_code, 200)
-        self.assertEqual(self.client.post(path, json={}, headers=self.headers).status_code, 400)
-        self.assertEqual(self.engine.profile.source["operator_goals"], "First\nSecond")
-        self.assertEqual(self.client.post(path, json={"goals": ""}, headers=self.headers).status_code, 200)
+        with patch.object(web, "_start_run_thread", return_value=True):
+            self.assertEqual(self.client.post(path, json={"goals": "First\nSecond"}, headers=self.headers).status_code, 200)
+            self.assertEqual(self.client.post(path, json={}, headers=self.headers).status_code, 400)
+            self.assertEqual(self.engine.profile.source["operator_goals"], "First\nSecond")
+            self.assertEqual(self.client.post(path, json={"goals": ""}, headers=self.headers).status_code, 200)
         self.assertEqual((self.engine.profile.notes, self.engine.profile.source["operator_goals"]), (notes, ""))
 
 

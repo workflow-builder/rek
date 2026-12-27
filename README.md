@@ -69,6 +69,10 @@ python3 rek.py --interactive                    # original scanner menu
 
 Runs are saved in `~/.rek`. Set `REK_HOME` to use another folder. Set `REK_PROGRAMS_DIR` to the folder that holds your saved programs.
 
+## Extend with MCP
+
+REK speaks the [Model Context Protocol](https://modelcontextprotocol.io) so a run can call external security sidecars it does not reimplement in-process — reverse-engineering engines (Ghidra, rea), SAST/SCA services, scanning platforms (ScopeSentry). It is **off by default**: nothing launches until you write `~/.rek/mcp.json` (or point `REK_MCP_CONFIG` at one). Then the `mcp_status`, `mcp_list_tools` and `mcp_call` tools are available to every worker, with scope checks on every argument that leaves REK. See the [MCP guide](docs/mcp.md).
+
 ## Original REK: terminal scanners and playbooks
 
 You don't need the console to run a scan. The original REK tools work straight from the terminal.
@@ -208,7 +212,7 @@ The [recon toolkit guide](docs/legacy-guide.md) covers every option in detail.
 
 ## More guides
 
-[Local evaluation](docs/local-evaluation.md) · [How the agents work](docs/autonomous.md) · [Evidence notebook](docs/research-workspace.md) · [Defend](docs/defend.md) · [Review workspace](docs/review.md) · [Recon toolkit](docs/legacy-guide.md)
+[Local evaluation](docs/local-evaluation.md) · [How the agents work](docs/autonomous.md) · [Evidence notebook](docs/research-workspace.md) · [MCP sidecars](docs/mcp.md) · [Defend](docs/defend.md) · [Review workspace](docs/review.md) · [Recon toolkit](docs/legacy-guide.md)
 
 ## Authors and license
 

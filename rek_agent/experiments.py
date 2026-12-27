@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from enum import Enum
 from typing import Optional
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from .http_client import HttpRequest, ResearchHttpClient
 
@@ -204,6 +204,21 @@ def reflected_xss(
             Verdict.NEGATIVE, "No canary reflection", "info", 0.8,
             "The test response does not reflect the canary.", evidence_id=test.evidence_id,
         )
+    content_type = test.header("Content-Type").lower()
+    nosniff = "nosniff" in test.header("X-Content-Type-Options").lower()
+    non_html_mime = (
+        "json" in content_type
+        or content_type.startswith("text/plain")
+        
+        or (nosniff and content_type and "html" not in content_type and "xml" not in content_type)
+    )
+    if non_html_mime:
+        return Assessment(
+            Verdict.NEGATIVE, "Unencoded canary in non-HTML response MIME type", "info", 0.9,
+            f"Canary appeared unencoded, but the response Content-Type is '{content_type or 'unspecified'}' "
+            "which browsers do not parse as HTML markup.",
+            evidence=canary, evidence_id=test.evidence_id,
+        )
     context = _reflection_context(test.text, canary)
     return Assessment(
         Verdict.CANDIDATE, f"Unencoded reflection in {context} context", "medium", 0.55,
@@ -308,6 +323,25 @@ def open_redirect(original_url: str, destination: str, response: ResponseSpec) -
     location = response.header("Location")
     original = urlsplit(original_url)
     target = urlsplit(location)
+    supplied = urlsplit(destination)
+    # Inner redirect target check: even when the outer Location is a fixed trusted SSO host,
+    # an embedded returnUrl/redirect_uri pointing at our supplied external destination is an open-redirect chain.
+    if supplied.hostname:
+        for _, value in parse_qsl(urlsplit(location).query, keep_blank_values=True):
+            decoded = value
+            if value.startswith("http%3A") or value.startswith("https%3A"):
+                decoded = unquote(value)
+            inner = urlsplit(decoded)
+            if inner.scheme in {"http", "https"} and (inner.hostname or "").lower() == (supplied.hostname or "").lower():
+                return Assessment(
+                    Verdict.OBSERVATION, "External URL embedded in intermediate redirect query parameter",
+                    "info", 0.6,
+                    f"The outer redirect goes to {target.hostname or 'a relative path'} and embeds the supplied external URL "
+                    f"({decoded[:140]}) in a query parameter; chain tracing is required to determine whether it is ever navigated to.",
+                    evidence=location, evidence_id=response.evidence_id,
+                    required_next_validation="Follow the redirect chain with a control parameter and confirm navigation to the supplied external origin.",
+                    root_cause="unvalidated-inner-redirect-target",
+                )
     if target.scheme in {"http", "https"} and target.hostname and target.hostname != original.hostname:
         supplied = urlsplit(destination)
         if target.hostname != supplied.hostname:
@@ -338,6 +372,42 @@ def open_redirect(original_url: str, destination: str, response: ResponseSpec) -
         "The observed redirect does not leave the original origin.",
         evidence=location, evidence_id=response.evidence_id,
     )
+
+
+def redirect_chain_reaches_host(http_client, start_url: str, expected_host: str, max_redirects: int = 5) -> tuple[bool, Optional[int], str]:
+    """Trace a redirect chain inside REK's scope gate without ever sending traffic to expected_host.
+
+    Returns (reached_expected_host, last_evidence_id, human-readable trace summary).
+    When the chain tries to navigate to an out-of-scope expected_host, REK's scope gate
+    raises ScopeViolation *before* sending any request; that exact-host match is proof.
+    """
+    from .safety import ScopeViolation
+
+    def find_scope_violation(exc):
+        seen = set()
+        cur = exc
+        while cur is not None and id(cur) not in seen:
+            seen.add(id(cur))
+            if isinstance(cur, ScopeViolation):
+                return cur
+            cur = getattr(cur, "__cause__", None) or getattr(cur, "__context__", None)
+        return None
+
+    try:
+        resp = http_client.request(
+            HttpRequest("GET", start_url, follow_redirects=True, max_redirects=max_redirects),
+            agent_id="redirect-chain", task_id="redirect-chain",
+        )
+    except Exception as exc:  # noqa: BLE001
+        sv = find_scope_violation(exc)
+        if sv is not None:
+            bad_hosts = {part.strip().lower() for part in str(sv).split(":", 1)[-1].split(",") if part.strip()}
+            if expected_host.lower() in bad_hosts:
+                return True, None, f"Redirect chain attempted to navigate to {expected_host} (blocked by scope gate before sending)."
+            return False, None, f"Redirect chain left scope to a different host ({', '.join(sorted(bad_hosts))})."
+        return False, None, f"Redirect chain stopped ({type(exc).__name__}: {str(exc)[:140]})."
+    final_host = (urlsplit(resp.final_url).hostname or "").lower()
+    return final_host == expected_host.lower(), resp.evidence_id, f"Redirect chain ended at {resp.final_url[:160]} (HTTP {resp.status})."
 
 
 def security_controls(url: str, response: ResponseSpec) -> list[Assessment]:

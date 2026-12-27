@@ -158,6 +158,12 @@ class _OpenAI(_Backend):
         for m in messages:
             wire.extend(_to_openai_msgs(m))
         body = {"model": p.model, "messages": wire, "max_tokens": 4096}
+        # NVIDIA NIM reasoning models spend max_tokens on reasoning_content before content;
+        # disable template thinking by default on NIM so tool/JSON calls emit content reliably.
+        import os as _os
+        if "integrate.api.nvidia.com" in (p.base_url or "") and str(_os.environ.get("REK_NIM_ENABLE_THINKING", "0")).lower() not in {"1", "true", "yes", "on"}:
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+            body["max_tokens"] = 8192
         if tools:
             body["tools"] = [
                 {
@@ -184,6 +190,12 @@ class _Ollama(_Backend):
         for m in messages:
             wire.extend(_to_ollama_msgs(m))
         body = {"model": p.model, "messages": wire, "stream": False}
+        import os as _os
+        _think_env = str(_os.environ.get("REK_OLLAMA_THINK") or "").strip().lower()
+        if _think_env in {"0", "false", "no", "off"}:
+            body["think"] = False
+        elif _think_env in {"1", "true", "yes", "on"}:
+            body["think"] = True
         if tools:
             body["tools"] = [
                 {

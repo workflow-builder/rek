@@ -12,7 +12,7 @@ from .dedup import FindingDeduplicator, negative_result_key
 from .experiments import (
     Assessment, Experiment, ExperimentRunner, RequestSpec, ResponseSpec, Verdict,
     authorization_comparison, cors_cross_origin, error_based_sqli, open_redirect,
-    reflected_xss, security_controls,
+    redirect_chain_reaches_host, reflected_xss, security_controls,
 )
 from .graph import KnowledgeGraph
 from .http_client import ResearchHttpClient
@@ -117,6 +117,28 @@ class WebMethodEngine:
         request = RequestSpec("GET", self.with_query(url, parameter, destination))
         response = self.runner.execute(request, agent_id, task_id)
         assessment = open_redirect(url, destination, response)
+        if response.status in (301, 302, 303, 307, 308) and assessment.verdict.value != "candidate":
+            expected_host = urlsplit(destination).hostname or ""
+            reached, _chain_ev, trace_msg = redirect_chain_reaches_host(self.http, request.url, expected_host)
+            control_url = self.with_query(url, parameter, "/rek-validation-control")
+            control_reached, _c_ev, _c_msg = redirect_chain_reaches_host(self.http, control_url, expected_host)
+            if reached and not control_reached:
+                assessment = Assessment(
+                    Verdict.CANDIDATE, "Unvalidated redirect parameter chains to external origin",
+                    "medium", 0.85,
+                    f"Following the redirect chain with the supplied parameter navigates toward {expected_host}, "
+                    "while the same-origin control path does not.",
+                    evidence=response.header("Location"), evidence_id=response.evidence_id,
+                    required_next_validation="Confirm in an authorized browser that following the URL lands on the external origin.",
+                    root_cause="unvalidated-inner-redirect-target",
+                )
+            elif assessment.root_cause == "unvalidated-inner-redirect-target":
+                assessment = Assessment(
+                    Verdict.NEGATIVE, "Embedded redirect parameter is not navigated to externally", "info", 0.9,
+                    f"Query parameter appears in an intermediate Location header but the redirect chain never navigates "
+                    f"to {expected_host} ({trace_msg}).",
+                    evidence_id=response.evidence_id,
+                )
         return self.record(assessment, request, asset_id, agent_id, task_id, methodology="redirect-reviewer")
 
     def cors(
