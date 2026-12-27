@@ -21,9 +21,12 @@ _PROVIDER_DEFAULTS = {
     "openrouter": ("openai", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
     "openai": ("openai", "https://api.openai.com/v1", "OPENAI_API_KEY"),
     "anthropic": ("anthropic", "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
+    # NVIDIA build.nvidia.com is OpenAI-compatible; pick any catalog model.
+    "nvidia": ("openai", "https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
 }
 _MODEL_DEFAULTS = {
     "anthropic": "claude-sonnet-5-5",
+    "nvidia": "moonshotai/kimi-k3.1-pro",
 }
 
 
@@ -36,6 +39,36 @@ def local_models(base_url: str = "http://127.0.0.1:11434") -> list[str]:
         return sorted({str(item.get("name")) for item in data.get("models", []) if item.get("name")})
     except (requests.RequestException, ValueError, TypeError):
         return []
+
+
+def resolve_working_llm_client(on_event=None, timeout: int = 180):
+    """Build an LLMClient bound to an actually reachable model (process memory/env only).
+
+    Ensures auto-profile selection runs and corrects stale Ollama model names (such as
+    default llama3.1 when only qwen3 is installed) to an installed model.
+    """
+    from .config import Profile
+    from .providers import LLMClient
+
+    try:
+        configure({"profile": "auto"})
+    except ValueError:
+        pass
+    cfg = AgentConfig.load()
+    fixed_profiles = {}
+    for name, prof in list(cfg.profiles.items()):
+        if prof.provider != "ollama":
+            continue
+        available = local_models(prof.base_url)
+        if available and prof.model not in available:
+            preferred = next((m for m in available if "32k" in m.lower()), available[0])
+            fixed_profiles[name] = Profile(
+                name=prof.name, provider=prof.provider, model=preferred,
+                base_url=prof.base_url, api_key_env=prof.api_key_env, extra_headers=prof.extra_headers,
+            )
+    for name, prof in fixed_profiles.items():
+        cfg.profiles[name] = prof
+    return LLMClient(cfg, timeout=timeout, on_event=on_event)
 
 
 def status() -> dict:
@@ -82,6 +115,7 @@ def configure(body: dict) -> dict:
         ):
             return status()
         for candidate, env_name in (
+            ("nvidia", "NVIDIA_API_KEY"),
             ("openrouter", "OPENROUTER_API_KEY"),
             ("openai", "OPENAI_API_KEY"),
             ("anthropic", "ANTHROPIC_API_KEY"),
@@ -99,7 +133,7 @@ def configure(body: dict) -> dict:
         return status()
 
     if requested not in _PROVIDER_DEFAULTS:
-        raise ValueError("provider must be auto, local, ollama, openrouter, openai, or anthropic")
+        raise ValueError("provider must be auto, local, ollama, nvidia, openrouter, openai, or anthropic")
 
     provider, default_base, default_key_env = _PROVIDER_DEFAULTS[requested]
     base_url = base_url or default_base

@@ -70,10 +70,12 @@
 <main>
   <section id="view-home" class="view active">
     <section class="panel sessions-panel">
-      <div class="section-head"><h2><svg class="icon"><use href="#i-database"/></svg>Research sessions</h2><button class="text-button" onclick="loadSessions(true)">Refresh sessions</button></div>
-      <div id="currentSession" class="current-session muted">No session open. Your previous runs will remain available here.</div>
-      <div id="sessionList" class="session-list muted">Loading saved sessions…</div>
-      <p id="sessionFeedback" role="status" hidden></p>
+      <div class="section-head"><h2><svg class="icon"><use href="#i-database"/></svg>Research sessions</h2><div class="head-actions"><button class="text-button" onclick="loadSessions(true)">Refresh sessions</button><button id="sessionsToggle" class="text-button" aria-expanded="false" onclick="toggleSessions()">Show saved sessions</button></div></div>
+      <div id="sessionsBody" hidden>
+        <div id="currentSession" class="current-session muted">No session open. Your previous runs will remain available here.</div>
+        <div id="sessionList" class="session-list muted">Loading saved sessions…</div>
+        <p id="sessionFeedback" role="status" hidden></p>
+      </div>
       <dialog id="deleteSessionDialog" aria-labelledby="deleteTitle" aria-describedby="deleteTarget deleteDetails deleteWarning">
         <h2 id="deleteTitle">Delete this session?</h2>
         <div class="delete-summary">
@@ -186,7 +188,7 @@
         <legend>Decision model</legend>
         <p class="muted">Optional. API keys stay in this console process and are never written to config or evidence.</p>
         <div class="setup-grid">
-          <label>Provider<select id="modelProfile"><option value="auto">Auto · terminal/session or local</option><option value="local">Local Ollama</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option></select></label>
+          <label>Provider<select id="modelProfile" onchange="onProviderChange()"><option value="auto">Auto · terminal/session or local</option><option value="local">Local Ollama</option><option value="nvidia">NVIDIA (build.nvidia.com)</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option></select></label>
           <label>Model name (optional)<input id="modelName" placeholder="auto-detect or provider default"></label>
           <label>Custom base URL (optional)<input id="modelBase" placeholder="https://provider.example/v1"></label>
           <label>API key (memory only)<input id="apiKey" type="password" autocomplete="off" placeholder="not written to disk or evidence"></label>
@@ -198,15 +200,36 @@
   </section>
 
   <section id="view-overview" class="view">
-    <div class="split">
-      <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-agent"/></svg>Agent swarm</h2><span id="taskSummary" class="meta">No tasks</span></div>
-        <div class="scroll tall"><table class="task-table"><thead><tr><th>Task</th><th>Agent</th><th>Objective</th><th>Result</th><th>Status</th></tr></thead><tbody id="tasks"></tbody></table></div></section>
-      <section class="panel inspector"><div class="section-head"><h2>Task detail</h2></div><div id="taskDetail" class="drilldown muted">Select a task to see its objective, result and model usage.</div></section>
-    </div>
-    <div class="thirds">
-      <section class="panel"><div class="section-head"><h2>Shared facts</h2></div><div id="facts" class="scroll muted">Facts found by one agent are shared with the rest.</div></section>
-      <section class="panel"><div class="section-head"><h2>Live log</h2></div><div id="log" class="log scroll"></div></section>
-      <section class="panel"><div class="section-head"><h2>Methodology skills</h2></div><div id="skills" class="scroll muted">Loading…</div></section>
+    <div class="agents-layout">
+      <nav class="agents-nav" aria-label="Agents sections">
+        <button id="agentsNavGraph" class="agents-nav-item" onclick="showAgentPane('graph')"><svg class="icon"><use href="#i-flow"/></svg><span>Graph</span></button>
+        <button id="agentsNavDetails" class="agents-nav-item active" aria-current="page" onclick="showAgentPane('details')"><svg class="icon"><use href="#i-agent"/></svg><span>Agent details</span></button>
+      </nav>
+      <div class="agents-content">
+        <div id="agentPane-graph" class="agent-pane">
+          <section class="panel">
+            <div class="section-head"><h2><svg class="icon"><use href="#i-flow"/></svg>Agent network</h2><div class="head-actions"><label class="net-scope">Program <select id="agentScope" onchange="onAgentScope()"><option value="active">Active run</option></select></label><span id="agentGraphMeta" class="meta">No run selected</span></div></div>
+            <p class="muted arch-intro">Every circle is a delegated agent task in this run, colored by its role and sized by real activity (turns, facts, experiments, findings). Role bars are the owners; green links are messages to and from the owning role; the grey mesh is the shared message board — agents linked when they worked the same asset or host, ran under the same worker, or built on one another's facts. Pick another program above, or click a role to isolate it.</p>
+            <div id="agentNet" class="agent-net">
+              <svg id="agentNetSvg" class="agent-net-svg" role="img" aria-label="Live agent network diagram"></svg>
+              <div id="agentNetEmpty" class="agent-net-empty muted">Start or open a research run to see the live agent network.</div>
+            </div>
+            <div id="agentNetLegend" class="agent-net-legend"></div>
+          </section>
+        </div>
+        <div id="agentPane-details" class="agent-pane active">
+          <div class="split">
+            <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-agent"/></svg>Agent swarm</h2><span id="taskSummary" class="meta">No tasks</span></div>
+              <div class="scroll tall"><table class="task-table"><thead><tr><th>Task</th><th>Agent</th><th>Objective</th><th>Result</th><th>Status</th></tr></thead><tbody id="tasks"></tbody></table></div></section>
+            <section class="panel inspector"><div class="section-head"><h2>Task detail</h2></div><div id="taskDetail" class="drilldown muted">Select a task to see its objective, result and model usage.</div></section>
+          </div>
+          <div class="thirds">
+            <section class="panel"><div class="section-head"><h2>Shared facts</h2></div><div id="facts" class="scroll muted">Facts found by one agent are shared with the rest.</div></section>
+            <section class="panel"><div class="section-head"><h2>Live log</h2></div><div id="log" class="log scroll"></div></section>
+            <section class="panel"><div class="section-head"><h2>Methodology skills</h2></div><div id="skills" class="scroll muted">Loading…</div></section>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -256,6 +279,7 @@
 <div id="chartTip" class="chart-tip" hidden></div>
 <script src="/static/flow.js"></script>
 <script src="/static/resources.js"></script>
+<script src="/static/agents_graph.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

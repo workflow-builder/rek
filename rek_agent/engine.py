@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from .artifacts import ArtifactStore
 from .control import DurableQueue, Intent
@@ -47,21 +47,37 @@ class ResearchEngine:
     METHOD_ROLES = {
         "xss-reviewer", "injection-reviewer", "redirect-reviewer",
         "cors-reviewer", "misconfiguration-analyst", "authorization-worker",
+        "js-analyst", "api-differential", "exploit-mission", "exploit-script",
     }
     MODEL_ROLE_SKILLS = {
         "autonomous-researcher": "web-app-mapping",
         "evidence-challenger": "finding-evidence",
+        "exploit-agent": "exploit-construction",
     }
     METHOD_ROLE_SKILLS = {
         "cors-reviewer": "api-recon",
         "redirect-reviewer": "client-side-security",
         "misconfiguration-analyst": "security-misconfiguration",
+        "js-analyst": "api-recon",
+        "api-differential": "api-recon",
+        "exploit-mission": "exploit-construction",
     }
     PLANNER_ROLES = set(MODEL_ROLE_SKILLS) | set(METHOD_ROLE_SKILLS)
+    ROLE_DEFAULT_SKILLS = {
+        **MODEL_ROLE_SKILLS,
+        **METHOD_ROLE_SKILLS,
+        "xss-reviewer": "client-side-security",
+        "injection-reviewer": "injection-review",
+        "authorization-worker": "access-control-review",
+        "surface-mapper": "attack-surface-mapping",
+        "wildcard-mapper": "attack-surface-mapping",
+        "exploit-script": "exploit-construction",
+    }
     REDIRECT_PARAMETER_NAMES = {
         "next", "url", "redirect", "redirecturl", "redirect_url", "redirect_uri",
         "return", "returnurl", "return_url", "continue", "destination", "target",
-        "partnerredirecturl", "callback", "return_to",
+        "partnerredirecturl", "callback", "return_to", "ref", "targeturl", "returnto",
+        "rt", "redir", "dest",
     }
 
     def __init__(
@@ -78,6 +94,13 @@ class ResearchEngine:
         self.graph = KnowledgeGraph(self.run_dir / "graph.db")
         self.queue = DurableQueue(self.run_dir / "control.db")
         self.store = ArtifactStore(self.run_dir / "artifacts")
+        self.researcher = None
+        from .guardian import RoutePortfolio, TargetHealthMonitor
+
+        self.health = TargetHealthMonitor()
+        self.routes = RoutePortfolio(self.graph)
+        self._variant_spawned: set = set()
+        self.operator_followup_only = False
         self.scope = profile.scope_gate()
         self.governor = NoiseGovernor(
             profile.rate.noise_profile, requests_per_second=profile.rate.requests_per_second,
@@ -86,6 +109,7 @@ class ResearchEngine:
         self.http = ResearchHttpClient(
             self.graph, self.scope, self.store, self.governor,
             default_headers=profile.request_headers(), method_allowed=profile.allows_method,
+            health_monitor=self.health,
         )
         self.recon = ReconEngine(self.graph, self.http)
         from .research_context import ResearchContext
@@ -98,6 +122,8 @@ class ResearchEngine:
         self.status = "created"
         self.recon_targets = []
         self._planned_keys = set()
+        self._operator_keys = set()
+        self._cap_logged_roles = set()
         self._challenged_findings = set()
         self._competition_debriefs = set()
         self._report = {}
@@ -116,6 +142,10 @@ class ResearchEngine:
         self.offline = ResearchExecutionGateway(
             self.run_dir / "workspace", self.run_dir / "executions" / "offline",
         )
+        from .oob import OOBListener
+        from .mcp_client import MCPManager
+        self.oob = OOBListener()
+        self.mcp = MCPManager.load()
 
     @classmethod
     def create(
@@ -146,6 +176,11 @@ class ResearchEngine:
         self.on_event(kind, {"run_id": self.run_id, **data})
 
     def close(self) -> None:
+        try:
+            self.oob.stop()
+            self.mcp.stop()
+        except Exception:  # noqa: BLE001 - cleanup must never mask a real error
+            pass
         self.graph.close()
         self.queue.close()
 
@@ -217,15 +252,18 @@ class ResearchEngine:
             "fresh": fresh, "workers": self.config.workers,
         })
         try:
-            if fresh or not self.queue.list_intents(self.run_id):
+            followup = self.operator_followup_only and not fresh
+            self.operator_followup_only = False
+            if fresh or (not followup and not self.queue.list_intents(self.run_id)):
                 self._seed_initial_intents()
             self._drain()
-            if self.config.adaptive and self.planner is not None:
-                self._prepare_adaptive_research()
-            else:
-                self._plan_from_recon()
-            self._drain()
-            if self.config.adaptive and self.planner is not None:
+            if not followup:
+                if self.config.adaptive and self.planner is not None:
+                    self._prepare_adaptive_research()
+                else:
+                    self._plan_from_recon()
+                self._drain()
+            if not followup and self.config.adaptive and self.planner is not None:
                 for round_number in range(1, self.config.research_rounds + 1):
                     self.emit("research_round", {"round": round_number, "limit": self.config.research_rounds})
                     challenged_before = self._plan_research_challenges()
@@ -238,13 +276,25 @@ class ResearchEngine:
                     self._drain()
                     if not proposed and not challenged_before and not challenged_after and not debriefed:
                         break
-            self._queue_intent(
+            review_task = self._queue_intent(
                 "evidence-reviewer", "finding-evidence", {"review": "all-candidates"}, priority=5,
             )
             self._drain()
+            if review_task is None:
+                self._review_evidence("evidence-reviewer-followup", "review-followup")
+                self.emit("evidence_review_followup", self.graph.summary())
+            if self._variant_spawned:
+                # Bounded variant-analysis pass: test sibling parameters of proven defects, then validate.
+                self._drain()
+                self._review_evidence("evidence-reviewer-variant", "review-variant")
+                self._drain()
             self._queue_intent("reporter", "research-report", {"format": "json+markdown"}, priority=1)
             self._drain()
-            final = self.queue.finish(self.run_id)
+            if self.stop_event.is_set():
+                self.queue.cancel(self.run_id)
+                final = "cancelled"
+            else:
+                final = self.queue.finish(self.run_id, allow_task_failures=True)
             self.status = final
             self._report = self.build_report(final)
             self.save_report()
@@ -264,27 +314,52 @@ class ResearchEngine:
         self, role: str, skill: str, goal: dict, priority: float = 0,
         depends_on: Optional[list[str]] = None, asset_id: Optional[int] = None,
     ) -> Optional[str]:
+        goal_text = json.dumps(goal, sort_keys=True, ensure_ascii=False)
+        key = (role, skill, goal_text)
+        is_operator = bool(goal.get("operator"))
         with self._lock:
+            if not is_operator:
+                negative_request = self._negative_request(role, goal)
+                if negative_request and self.queue.has_negative(self.run_id, role, negative_request):
+                    self.graph.log_event("negative_result_reused", {"role": role, "goal": goal})
+                    return None
+            if key in self._planned_keys:
+                return None
             reserved = 2 if self.config.max_intents >= 10 else 0
             research_cap = max(1, self.config.max_intents - reserved)
-            if role not in {"evidence-reviewer", "reporter"} and len(self._planned_keys) >= research_cap:
-                self.graph.log_event("task_cap", {"role": role, "goal": goal})
-                return None
-            negative_request = self._negative_request(role, goal)
-            if negative_request and self.queue.has_negative(self.run_id, role, negative_request):
-                self.graph.log_event("negative_result_reused", {"role": role, "goal": goal})
-                return None
-            goal_text = json.dumps(goal, sort_keys=True, ensure_ascii=False)
-            key = (role, skill, goal_text)
-            if key in self._planned_keys:
+            recon_roles = {"surface-mapper", "wildcard-mapper", "evidence-reviewer", "reporter"}
+            # Recon mappers and operator-submitted goals must not starve adaptive research
+            # of the task budget (previously 10 surface mappers consumed all 12 intents).
+            research_used = sum(
+                1 for item in self._planned_keys
+                if item[0] not in recon_roles and item not in self._operator_keys
+            )
+            if is_operator:
+                # Operator goals are bounded by pending queue depth (backpressure against flooding),
+                # never by how many goals completed earlier in the run's lifetime.
+                counts = self.queue.counts(self.run_id)
+                pending = int(counts.get("queued", 0)) + int(counts.get("running", 0))
+                over_cap = pending >= max(64, self.config.max_intents)
+            else:
+                over_cap = role not in {"evidence-reviewer", "reporter"} and research_used >= research_cap
+            if over_cap:
+                if role not in self._cap_logged_roles:
+                    self._cap_logged_roles.add(role)
+                    self.graph.log_event("task_cap", {"role": role, "goal": goal})
+                    self.emit("task_cap", {"role": role, "goal": goal})
                 return None
             intent_id, created = self.queue.add_intent(
                 self.run_id, role, skill, goal_text,
                 asset_id=asset_id, priority=priority, depends_on=depends_on,
             )
             if not created:
+                self._planned_keys.add(key)
+                if is_operator:
+                    self._operator_keys.add(key)
                 return intent_id
             self._planned_keys.add(key)
+            if is_operator:
+                self._operator_keys.add(key)
             self.graph.add_task(intent_id, self.run_id, role, skill, goal_text, asset_id)
             if role in self.METHOD_ROLES | set(self.MODEL_ROLE_SKILLS) | {"surface-mapper", "wildcard-mapper"}:
                 target = str(goal.get("objective") or goal.get("url") or goal.get("domain") or skill)
@@ -309,6 +384,166 @@ class ResearchEngine:
                 "priority": priority, "goal": goal,
             })
             return intent_id
+
+    def enqueue_operator_goals(self, goals_text: str) -> list[str]:
+        """Turn operator goal text into concrete, scope-checked research intents.
+
+        Goals drive real queued work (JS/source-map analysis, observed-parameter
+        reviewers, wildcard live/dead mapping, and safe read-only API differentials)
+        instead of only updating profile notes.
+        """
+        from .researcher import PII_PATH_RE, STATIC_PATH_RE
+
+        created_ids: list[str] = []
+        lines = [line.strip() for line in (goals_text or "").splitlines() if line.strip()][:20]
+        if not lines:
+            return created_ids
+
+        index = self._observed_url_index()
+        observed_entries = [(host, path, entry) for (host, path), entry in sorted(index.items())]
+        wildcard_domains = sorted({entry[2:] for entry in self.profile.in_scope if entry.startswith("*.")})
+
+        def add(role: str, skill: str, goal: dict, priority: float = 95) -> None:
+            if len(created_ids) >= 16:
+                return
+            if role in self.METHOD_ROLES and not self.profile.allows_active and role != "js-analyst":
+                return
+            payload = {**goal, "operator": True}
+            intent_id = self._queue_intent(role, skill, payload, priority=priority, asset_id=goal.get("asset_id"))
+            if intent_id:
+                created_ids.append(intent_id)
+
+        for line in lines:
+            low = line.lower()
+            urls = re.findall(r"https?://[^\s<>\"'`)\]]+", line)
+            mentioned_hosts = [h.lower().rstrip(".") for h in re.findall(r"\b(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}\b", line)]
+            js_targets: list[str] = []
+
+            for raw_url in urls:
+                clean_url = raw_url.rstrip(".,;)")
+                if self.scope.check_targets([clean_url]):
+                    self.graph.add_fact(
+                        f"Operator goal URL skipped (outside approved program scope): {clean_url[:200]}",
+                        source="operator-goal",
+                    )
+                    continue
+                parsed = urlsplit(clean_url)
+                origin = f"{parsed.scheme}://{parsed.netloc}"
+                if origin not in js_targets:
+                    js_targets.append(origin)
+                if parsed.path and parsed.path != "/" and not re.search(r"\.(?:js|css|png|jpg|svg|map)$", parsed.path, re.I):
+                    add("surface-mapper", "attack-surface-mapping", {"url": clean_url}, priority=115)
+
+            for host in mentioned_hosts:
+                if self.scope.check_targets([host]):
+                    continue
+                origin = "https://" + host
+                if origin not in js_targets:
+                    js_targets.append(origin)
+
+            if "subdomain" in low or "sub-domain" in low or "live vs" in low or "live or dead" in low or "live and dead" in low:
+                matched_wilds = [
+                    wild for wild in wildcard_domains
+                    if any(host == wild or host.endswith("." + wild) or wild.endswith("." + host) for host in mentioned_hosts)
+                ]
+                if not matched_wilds and (not mentioned_hosts or any(w in low for w in ("all", "target", "program", "scope", "points"))):
+                    matched_wilds = wildcard_domains[:4]
+                for domain in matched_wilds:
+                    add("wildcard-mapper", "attack-surface-mapping",
+                        {"domain": domain, "objective": line[:300]}, priority=125)
+                    self.graph.add_fact(
+                        f"Goal-driven subdomain discovery queued for *.{domain}: wildcard-mapper separates live applications from unresolved/blocked hosts.",
+                        source="operator-goal",
+                    )
+
+            if not js_targets:
+                for entry in self.profile.in_scope[:4]:
+                    if entry.startswith("*."):
+                        continue
+                    candidate = entry if entry.startswith("http") else "https://" + entry
+                    if not self.scope.check_targets([candidate]) and candidate not in js_targets:
+                        js_targets.append(candidate)
+                if not js_targets:
+                    js_targets = [self.base_url]
+
+            for target in js_targets[:2]:
+                add("js-analyst", "api-recon", {
+                    "url": target, "objective": line[:300],
+                    "hypothesis": f"Client and source-map analysis tied to operator goal '{line[:110]}' identifies concrete service endpoints and trust boundaries to test.",
+                    "experiment": "goal-js-analysis",
+                    "next_step": "Select observed non-PII endpoints from extracted service clients for read-only differential verification.",
+                }, priority=105)
+
+            matched_specific = False
+            if "redirect" in low:
+                matched_specific = True
+                count = 0
+                for _host, _path, entry in observed_entries:
+                    for param in sorted(set(entry["params"]) & self.REDIRECT_PARAMETER_NAMES):
+                        add("redirect-reviewer", "client-side-security",
+                            {"url": entry["urls"][0], "parameter": param}, priority=92)
+                        count += 1
+                        break
+                    if count >= 4:
+                        break
+            if "cors" in low or "cross-origin" in low:
+                matched_specific = True
+                count = 0
+                for _host, path, entry in observed_entries:
+                    if re.search(r"/(?:api|v\d+|services?)/|/profile$", path, re.I):
+                        add("cors-reviewer", "api-recon", {"url": entry["urls"][0]}, priority=90)
+                        count += 1
+                        if count >= 4:
+                            break
+            if "xss" in low or "cross-site scripting" in low or "cross site scripting" in low:
+                matched_specific = True
+                count = 0
+                for _host, _path, entry in observed_entries:
+                    params = [
+                        p for p in sorted(entry["params"])
+                        if p not in self.REDIRECT_PARAMETER_NAMES and not p.startswith("__cf")
+                    ]
+                    if params:
+                        add("xss-reviewer", "client-side-security",
+                            {"url": entry["urls"][0], "parameter": params[0]}, priority=90)
+                        count += 1
+                        if count >= 4:
+                            break
+            if "sqli" in low or "sql injection" in low:
+                matched_specific = True
+                count = 0
+                for _host, path, entry in observed_entries:
+                    params = [p for p in sorted(entry["params"]) if not p.startswith("__cf")]
+                    if params and not PII_PATH_RE.search(path):
+                        add("injection-reviewer", "injection-review",
+                            {"url": entry["urls"][0], "parameter": params[0]}, priority=88)
+                        count += 1
+                        if count >= 3:
+                            break
+
+            want_api = (not matched_specific) or any(
+                k in low for k in ("api", "auth", "bypass", "idor", "access", "traversal", "directory", "path", "token", "sso", "config", "endpoint", "privilege", "tenant")
+            )
+            if want_api and self.profile.allows_active:
+                added_api = 0
+                # Prefer API/service routes that carry observed parameters or API path shapes.
+                ranked = sorted(
+                    observed_entries,
+                    key=lambda item: (
+                        not bool(re.search(r"/(?:api|v\d+|services?|public)/", item[1], re.I)),
+                        not bool(item[2]["params"]),
+                        len(item[1]),
+                    ),
+                )
+                for _host, path, entry in ranked:
+                    if STATIC_PATH_RE.search(path) or (PII_PATH_RE.search(path) and not path.lower().startswith("/public/")):
+                        continue
+                    goal = {"url": entry["urls"][0], "objective": line[:300]}
+                    add("api-differential", "api-recon", goal, priority=96)
+                    added_api += 1
+                    if added_api >= 4:
+                        break
+        return created_ids
 
     def _negative_request(self, role: str, goal: dict) -> Optional[RequestSpec]:
         url = goal.get("url")
@@ -370,6 +605,18 @@ class ResearchEngine:
                     "role": intent.role, "status": "completed",
                 })
             except Exception as exc:
+                msg = str(exc)
+                if "host health pause" in msg.lower():
+                    self.queue.fail(intent.id, worker_id, msg, retry=False)
+                    self.graph.update_task(intent.id, "cancelled", error=msg)
+                    self.graph.upsert_agent(research_agent_id, self.run_id, intent.role, "cancelled")
+                    self.graph.fail_experiments(intent.id, msg, research_agent_id)
+                    self.routes.upsert(
+                        f"route-{intent.id[-10:]}", msg[:200], "blocked",
+                        blocker=msg[:300], reopen_condition="WAF/rate-limit cooldown expiry or operator browser challenge pass",
+                    )
+                    self.emit("health_pause", {"task_id": intent.id, "reason": msg[:300]})
+                    continue
                 state = self.queue.fail(intent.id, worker_id, str(exc), retry=True)
                 self.graph.update_task(intent.id, state, error=str(exc))
                 self.graph.upsert_agent(research_agent_id, self.run_id, intent.role, state)
@@ -387,8 +634,35 @@ class ResearchEngine:
         role = intent.role
         if role == "wildcard-mapper":
             return self._execute_wildcard(goal["domain"], worker_id, intent.id)
-        if role in {"autonomous-researcher", "evidence-challenger"}:
+        if role in self.MODEL_ROLE_SKILLS:
+            if role == "exploit-agent":
+                from .exploiter import run_exploit_agent
+
+                est_tokens = min(max(int(goal.get("tokens", 1_200_000)), 10_000), 2_000_000)
+                with self._lock:
+                    if self._total_model_tokens + est_tokens > self.config.max_total_tokens:
+                        raise ValueError("whole-run model token budget exhausted")
+                    self._total_model_tokens += est_tokens
+                actual_tokens = 0
+                try:
+                    res_text = run_exploit_agent(self, intent, goal, worker_id)
+                    try:
+                        actual_tokens = int((json.loads(res_text) or {}).get("tokens") or 0)
+                    except Exception:
+                        actual_tokens = 0
+                    return res_text
+                finally:
+                    with self._lock:
+                        self._total_model_tokens += actual_tokens - est_tokens
             return self._execute_model_research(intent, worker_id)
+        if role == "exploit-mission":
+            from .exploiter import run_exploit_mission
+
+            return run_exploit_mission(self, goal, worker_id, intent.id)
+        if role == "exploit-script":
+            from .exploiter import run_script_mission
+
+            return run_script_mission(self, goal, worker_id, intent.id)
         if role == "surface-mapper":
             result = self.recon.crawl(
                 goal["url"], max_pages=self.config.max_pages,
@@ -413,14 +687,33 @@ class ResearchEngine:
             )
             return self._outcome(outcome)
         if role == "redirect-reviewer":
+            destination = goal.get("destination") or "https://rek.invalid/"
+            allowed_dests = {"https://rek.invalid/", "https://example.com/", "https://example.org/", "http://example.com/"}
+            if destination not in allowed_dests:
+                destination = "https://rek.invalid/"
             outcome = self.methods.open_redirect(
-                goal["url"], goal.get("parameter", "next"), asset_id=goal.get("asset_id"),
-                agent_id=worker_id, task_id=intent.id,
+                goal["url"], goal.get("parameter", "next"), destination=destination,
+                asset_id=goal.get("asset_id"), agent_id=worker_id, task_id=intent.id,
             )
             return self._outcome(outcome)
         if role == "cors-reviewer":
             outcome = self.methods.cors(
                 goal["url"], asset_id=goal.get("asset_id"), agent_id=worker_id, task_id=intent.id,
+            )
+            return self._outcome(outcome)
+        if role == "js-analyst":
+            if not self.researcher:
+                from .researcher import ResearcherToolkit
+                self.researcher = ResearcherToolkit(self.graph, self.http, self.methods)
+            summary = self.researcher.analyze_app(goal["url"], worker_id, intent.id)
+            return json.dumps(summary, ensure_ascii=False)
+        if role == "api-differential":
+            if not self.researcher:
+                from .researcher import ResearcherToolkit
+                self.researcher = ResearcherToolkit(self.graph, self.http, self.methods)
+            outcome = self.researcher.api_differential(
+                goal["url"], goal.get("parameter"), worker_id, intent.id,
+                extra_requests=goal.get("extra_requests"),
             )
             return self._outcome(outcome)
         if role == "misconfiguration-analyst":
@@ -466,6 +759,7 @@ class ResearchEngine:
             on_event=self.emit, governor=self.governor, agent_id=worker_id,
             task_id=task_id, research_http=self.http, web_methods=self.methods,
             allow_experiments=self.profile.allows_active, method_allowed=self.profile.allows_method,
+            oob=self.oob, mcp=self.mcp, identities=self.profile.identities,
         )
         from .fast_recon import discover_subdomains
 
@@ -556,8 +850,7 @@ class ResearchEngine:
 
     def _execute_model_research(self, intent: Intent, worker_id: str) -> str:
         from .agent import AdaptiveAgent
-        from .config import AgentConfig
-        from .providers import LLMClient
+        from .model_runtime import resolve_working_llm_client
         from .skills import select_skills
 
         goal = json.loads(intent.goal)
@@ -572,7 +865,7 @@ class ResearchEngine:
                 raise ValueError("whole-run model token budget exhausted")
             self._total_model_tokens += self.config.task_tokens
         actual_tokens = 0
-        client = LLMClient(AgentConfig.load(), on_event=self.emit)
+        client = resolve_working_llm_client(on_event=self.emit)
         profile = client.config.resolve_chain()[0]
         try:
             agent = AdaptiveAgent(
@@ -588,6 +881,7 @@ class ResearchEngine:
                 asset_id=intent.asset_id, allow_experiments=self.profile.allows_active,
                 method_allowed=self.profile.allows_method, execution_gateway=self.offline,
                 research_context=self.context,
+                oob=self.oob, mcp=self.mcp, identities=self.profile.identities,
             )
             result = agent.run(self._research_brief(intent, goal))
             actual_tokens = result.input_tokens + result.output_tokens
@@ -685,10 +979,15 @@ class ResearchEngine:
             context["prior_asset_results"] = related_tasks[-3:]
             context["engagement"]["operator_notes"] = self.profile.notes[:1000]
             rendered = json.dumps(context, ensure_ascii=False, default=str)
-        return (
+        prompt = (
             "Complete this narrow research assignment with a fresh context. Use captured evidence, "
             "record negative results and limitations, and stop when the objective is answered.\n" + rendered[:24_000]
         )
+        from .playbook import load_operator_playbook
+        pb = load_operator_playbook(6500, run_dir=getattr(self, "run_dir", None))
+        if pb:
+            prompt += "\n\n=== OPERATOR FIELDCRAFT & THOUGHT-PROCESS PLAYBOOK ===\n" + pb
+        return prompt
 
     def _plan_research_challenges(self) -> int:
         with self._lock:
@@ -870,6 +1169,87 @@ class ResearchEngine:
         }, agent_id=worker_id, task_id=task_id)
         return json.dumps(result.to_dict())
 
+    def _browser_factory(self):
+        if not self.profile.allows_browser:
+            return None
+        try:
+            from .browser import BrowserSession
+            import playwright  # noqa: F401
+
+            return lambda: BrowserSession(
+                self.graph, self.scope, self.store, headless=True,
+                channel="chrome", on_event=self.emit,
+            )
+        except ImportError:
+            return None
+
+    def _spawn_variant_missions(self) -> int:
+        """XBOW-style variant analysis: on a validated exploit, test sibling parameters on the same route."""
+        if not self.profile.allows_active:
+            return 0
+        class_map = {
+            "executed-browser-xss": "xss", "reflected-output-without-context-encoding": "xss",
+            "template-expression-execution": "ssti", "command-arithmetic-evaluation": "cmdi",
+            "boolean-sqli-differential": "sqli",
+        }
+        index = self._observed_url_index()
+        queued = 0
+        skip_params = {"sid", "authenticationcode", "token", "password", "account", "accountnumber", "csrf_token", "csrf"}
+        for finding in self.graph.list_findings():
+            if finding.get("status") not in {"needs_review", "reproduced"}:
+                continue
+            root = finding.get("root_cause") or ""
+            vclass = class_map.get(root)
+            if not vclass:
+                continue
+            try:
+                detail = json.loads(finding.get("detail") or "{}")
+            except (TypeError, ValueError):
+                detail = {}
+            base_url = detail.get("base_url")
+            param = detail.get("parameter")
+            if not base_url:
+                eid = finding.get("evidence_id")
+                if eid:
+                    try:
+                        req = self.http.recorder.replay_request(eid)
+                        u = urlsplit(req.get("url") or "")
+                        base_url = urlunsplit((u.scheme, u.netloc, u.path, "", ""))
+                        if not param:
+                            qs = parse_qsl(u.query, keep_blank_values=True)
+                            param = qs[0][0] if qs else None
+                    except Exception:
+                        pass
+            if not base_url:
+                continue
+            parts = urlsplit(base_url)
+            host = (parts.hostname or "").lower()
+            path = self._normalize_observed_path(parts.path)
+            key = (root, host, path)
+            if key in self._variant_spawned:
+                continue
+            self._variant_spawned.add(key)
+            entry = index.get((host, path)) or {}
+            params = [
+                p for p in sorted(entry.get("params", {}).keys())
+                if p != param and p.lower() not in skip_params and not p.startswith("__cf")
+            ][:3]
+            for sibling in params:
+                vgoal = {
+                    "url": base_url, "parameter": sibling, "vuln_class": vclass,
+                    "operator": True, "context": f"variant-of-{finding['id']}",
+                    "objective": f"Variant analysis of proven {root} from parameter '{param}' onto sibling parameter '{sibling}'",
+                    "hypothesis": f"Sibling parameter '{sibling}' shares the vulnerable processing path of proven parameter '{param}' on {path}",
+                }
+                iid = self._queue_intent("exploit-mission", "exploit-construction", vgoal, priority=112)
+                if iid:
+                    queued += 1
+            if queued >= 6:
+                break
+        if queued:
+            self.emit("variant_analysis", {"queued": queued})
+        return queued
+
     def _review_evidence(self, worker_id: str, task_id: str) -> str:
         from .validation import CandidateValidator, ValidationResult
 
@@ -877,17 +1257,7 @@ class ResearchEngine:
             "confirmed_quotes": 0, "rejected_quotes": 0, "unlinked": 0,
             "reproduced": 0, "inconclusive": 0, "validator_unavailable": 0,
         }
-        browser_factory = None
-        if self.profile.allows_browser:
-            try:
-                from .browser import BrowserSession
-                import playwright  # noqa: F401
-                browser_factory = lambda: BrowserSession(
-                    self.graph, self.scope, self.store, headless=True,
-                    channel="chrome", on_event=self.emit,
-                )
-            except ImportError:
-                browser_factory = None
+        browser_factory = self._browser_factory()
         validator = CandidateValidator(self.http, browser_factory=browser_factory)
         experiments = self.graph.list_experiments()
         for finding in self.graph.list_findings():
@@ -995,7 +1365,8 @@ class ResearchEngine:
                 "finding_id": finding["id"], "matches": True, "evidence_id": evidence_id,
                 "validation": validation.verdict if validation else "not_run",
             })
-        return json.dumps({**reviewed, "clusters": self.dedup.clusters()})
+        variants_queued = self._spawn_variant_missions()
+        return json.dumps({**reviewed, "variants_queued": variants_queued, "clusters": self.dedup.clusters()})
 
     def _targets_from_recon(self, result: ReconResult) -> list[dict]:
         targets = []
@@ -1488,4 +1859,6 @@ class ResearchEngine:
             "models": models, "total_model_tokens": self._total_model_tokens,
             "model_token_budget": self.config.max_total_tokens,
             "research_rounds": self.config.research_rounds,
+            "target_health": self.health.snapshot(),
+            "route_portfolio": self.routes.snapshot(12),
         }

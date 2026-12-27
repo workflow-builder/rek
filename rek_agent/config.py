@@ -50,6 +50,14 @@ BUILTIN_PROFILES: Dict[str, dict] = {
         "base_url": "https://openrouter.ai/api/v1",
         "api_key_env": "OPENROUTER_API_KEY",
     },
+    "nvidia": {
+        # NVIDIA's build.nvidia.com API is OpenAI-compatible, so it rides the
+        # generic openai backend. Pick any catalog model in the console.
+        "provider": "openai",
+        "model": "moonshotai/kimi-k3.1-pro",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "api_key_env": "NVIDIA_API_KEY",
+    },
     "lmstudio": {
         "provider": "openai",
         "model": "local-model",

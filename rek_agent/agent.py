@@ -80,7 +80,12 @@ class AdaptiveAgent:
         method_allowed=None,
         execution_gateway=None,
         research_context=None,
+        oob=None,
+        mcp=None,
+        identities=None,
+        system_prompt: Optional[str] = None,
     ):
+        self.custom_system = system_prompt
         self.graph = graph
         self.registry = registry or build_default_registry()
         self._external_event = on_event or (lambda kind, data: None)
@@ -102,12 +107,18 @@ class AdaptiveAgent:
         self.method_allowed = method_allowed or (lambda method: True)
         self.execution_gateway = execution_gateway
         self.research_context = research_context
+        self.oob = oob
+        self.mcp = mcp
+        self.identities = identities or []
 
     def on_event(self, kind: str, data: dict) -> None:
         payload = {**data, "agent_id": self.agent_id, "task_id": self.task_id, "role": self.role}
         self._external_event(kind, payload)
 
     def _system(self) -> str:
+        if self.custom_system:
+            extra = skills_prompt(self.skills)
+            return self.custom_system + ("\n\n" + extra if extra else "")
         scope_desc = (
             "ENFORCED (positive allowlist active)"
             if self.scope.enforcing else "MISSING (all active tools must be denied)"
@@ -128,6 +139,7 @@ class AdaptiveAgent:
             web_methods=self.web_methods, default_asset_id=self.asset_id,
             allow_experiments=self.allow_experiments, method_allowed=self.method_allowed,
             execution_gateway=self.execution_gateway, research_context=self.research_context,
+            oob=self.oob, mcp=self.mcp, identities=self.identities,
         )
         system = self._system()
         messages = [user_text(f"Assigned task: {goal}\n\nBegin with one bounded step.")]
@@ -138,6 +150,7 @@ class AdaptiveAgent:
         self.on_event("run_start", {"goal": goal})
         final_text = ""
         stopped = "complete"
+        empty_nudges = 0
         try:
             while True:
                 self.budget.tick_turn()
@@ -149,6 +162,17 @@ class AdaptiveAgent:
                     final_text = resp.text
                     self.on_event("assistant", {"text": resp.text})
                 if not resp.wants_tools:
+                    # Small/reasoning models occasionally return an empty completion (thinking only,
+                    # empty content, zero tool calls). Nudge rather than aborting the mission on turn 1.
+                    if not (resp.text or "").strip() and empty_nudges < 2:
+                        empty_nudges += 1
+                        self.on_event("assistant", {"text": "[empty completion nudge]"})
+                        messages.append(user_text(
+                            "Your previous turn had empty content and no tool calls. Take action NOW: "
+                            "either call a tool (e.g. run_local_target with concrete steps, or another relevant tool) "
+                            "or write a concise final summary. Do not emit an empty response."
+                        ))
+                        continue
                     break
 
                 results = []

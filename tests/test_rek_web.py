@@ -306,23 +306,27 @@ class WebContractTests(unittest.TestCase):
                 finally:
                     web._DEFAULTS.clear()
                     web._DEFAULTS.update(old_defaults)
-    def test_research_direction_is_persistent_and_does_not_start_work(self):
-        with tempfile.TemporaryDirectory() as directory:
+    def test_research_direction_is_persistent_and_queues_scoped_work(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(web, "_start_run_thread", return_value=True):
             engine = ResearchEngine.create(EngagementProfile.for_target("example.com"), directory)
             engine._new_run()
             run = web.Run(engine.run_id, engine.profile.target, str(engine.graph.path), engine=engine, done=True)
             web.RUNS[run.run_id] = run
             self.addCleanup(engine.close)
-            before = len(engine.graph.list_tasks())
             response = self.client.post(
                 f"/api/agent/{run.run_id}/goals",
                 json={"goals": "Prioritize service ownership boundaries"}, headers=self.headers,
             )
             self.assertEqual(response.status_code, 200)
-            self.assertFalse(response.get_json()["resumed"])
+            payload = response.get_json()
+            self.assertTrue(payload["resumed"])
+            self.assertGreater(payload["queued"], 0)
             self.assertIn("service ownership", (engine.run_dir / "profile.json").read_text())
             self.assertEqual(engine.profile.source["operator_goals"], "Prioritize service ownership boundaries")
-            self.assertEqual(len(engine.graph.list_tasks()), before)
+            tasks = engine.graph.list_tasks()
+            self.assertGreaterEqual(len(tasks), payload["queued"])
+            for task in tasks:
+                self.assertIn("example.com", task["goal"])
             state = self.client.get(f"/api/agent/{run.run_id}/state", headers=self.headers).get_json()
             self.assertEqual(state["research_direction"], "Prioritize service ownership boundaries")
     def test_program_catalog_and_saved_profile_selection(self):

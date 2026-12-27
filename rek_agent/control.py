@@ -287,12 +287,14 @@ class DurableQueue:
             self.db.execute("UPDATE runs SET state=?,updated=? WHERE id=?", (state, time.time(), run_id))
             self.db.commit()
 
-    def finish(self, run_id: str) -> str:
+    def finish(self, run_id: str, allow_task_failures: bool = False) -> str:
         with self._lock:
             counts = self.counts(run_id)
             if counts.get("running") or counts.get("queued"):
                 return self._require_run(run_id)["state"]
-            state = "failed" if counts.get("failed") else "completed"
+            # A finished research run with a few failed sub-tasks (for example scope-blocked
+            # model requests) completed its lifecycle; task errors stay visible in counts.
+            state = "failed" if (counts.get("failed") and not allow_task_failures) else "completed"
             if counts.get("cancelled") and not counts.get("completed"):
                 state = "cancelled"
             self._run_state(run_id, state)

@@ -37,6 +37,7 @@ function renderSessions() {
     </div>`;
   }).join('') || '<span class="muted">No saved sessions yet. Completed runs will stay here after a console restart.</span>';
   renderCurrentSession();
+  if($('agentPane-graph')?.classList.contains('active'))populateAgentScope();
 }
 async function loadSessions(force = false) {
   if (!force && Date.now() - lastSessionsFetch < 8000) return;
@@ -140,6 +141,10 @@ case'research_plan':return{...base,category:'planner',status:'running',title:`Pl
 case'hypothesis':return{...base,category:'planner',status:'queued',title:`Hypothesis #${data.hypothesis_id||'new'}`,detail:data.statement||objective};
 case'research_budget':return{...base,category:'planner',status:'running',title:'Research budget allocated',detail:`${JSON.stringify(data.allocated||{})} · ${data.candidate_targets||0} candidate targets`};
 case'operator_goals':return{...base,category:'planner',status:'running',title:'Operator direction updated',detail:data.goals||''};
+case'operator_handoff':return{...base,category:'system',status:'candidate',title:'Operator help requested',detail:`${data.question||''} Action: ${data.operator_action||''}`};
+case'health_pause':return{...base,category:'system',status:'limited',title:'Target health auto-pause',detail:data.reason||''};
+case'variant_analysis':return{...base,category:'agent',status:'running',title:'Variant analysis scheduled',detail:`${data.queued||0} sibling-parameter exploit checks queued`};
+case'debrief_rejected':return{...base,category:'validation',status:'failed',title:'Worker debrief rejected by adjudicator',detail:(data.reasons||[]).join(', ')};
 case'service_map':return{...base,category:'discovery',status:'completed',title:'Application and service map updated',detail:`${data.services||0} services · ${data.research_questions||0} research questions · generated and state-changing routes excluded`};
 case'research_question':return{...base,category:'planner',status:'queued',title:`Research question · ${data.kind||'hypothesis'}`,detail:data.statement||objective};
 case'research_result':return{...base,category:'agent',status:data.stopped_reason==='complete'?'completed':'limited',title:`Research result · ${data.role||'agent'}`,detail:data.summary||data.stopped_reason};
@@ -205,6 +210,7 @@ async function refresh() {
     renderCoverage(state.coverage);
     renderFacts(state.facts || []);
     Flow.render(state);
+    if($('agentPane-graph')?.classList.contains('active'))AgentsGraph.render(state);
     Resources.load();
     renderInteractions();
   } catch (error) {
@@ -254,8 +260,16 @@ async function browserTakeover(){if(!currentBrowser)return;try{const data=await 
 async function browserHandback(){if(!currentBrowser)return;const data=await api('/api/agent/'+runId+'/browser/'+currentBrowser+'/handback',{method:'POST',body:'{}'});$('browserStatus').textContent=currentBrowser+' · agent control';}
 async function stopBrowser(){if(!currentBrowser)return;await api('/api/agent/'+runId+'/browser/'+currentBrowser+'/stop',{method:'POST',body:'{}'});currentBrowser=null;$('browserStatus').textContent='No browser session';$('browserScreenshot').style.display='none';}
 async function loadModels(){try{const data=await api('/api/models');if(data.active?.length){$('modelStatus').textContent=data.active.map(model=>model.model+' · '+model.provider).join(' → ');if(!$('modelName').placeholder.includes(data.active[0].model))$('modelName').placeholder=data.active[0].model;}if(data.local_models?.length)$('modelName').placeholder=data.local_models[0];}catch(error){$('modelStatus').textContent=error.message;}}
+const PROVIDER_HINTS={nvidia:{model:'moonshotai/kimi-k3.1-pro',base:'https://integrate.api.nvidia.com/v1',key:'NVIDIA_API_KEY — paste your build.nvidia.com key'},openrouter:{model:'anthropic/claude-sonnet-4.5',base:'https://openrouter.ai/api/v1',key:'OPENROUTER_API_KEY'},openai:{model:'gpt-4o-mini',base:'https://api.openai.com/v1',key:'OPENAI_API_KEY'},anthropic:{model:'claude-sonnet-5-5',base:'https://api.anthropic.com',key:'ANTHROPIC_API_KEY'},local:{model:'auto-detect installed Ollama model',base:'http://127.0.0.1:11434',key:'no key needed'},auto:{model:'auto-detect or provider default',base:'https://provider.example/v1',key:'not written to disk or evidence'}};
+function onProviderChange(){const hint=PROVIDER_HINTS[$('modelProfile').value]||PROVIDER_HINTS.auto;if($('modelName'))$('modelName').placeholder=hint.model;if($('modelBase'))$('modelBase').placeholder=hint.base;if($('apiKey'))$('apiKey').placeholder=hint.key;}
 async function configureModel(){const button=$('modelButton');button.disabled=true;try{const data=await api('/api/models',{method:'POST',body:JSON.stringify({profile:$('modelProfile').value,model:$('modelName').value.trim(),base_url:$('modelBase').value.trim(),api_key:$('apiKey').value})});$('apiKey').value='';$('modelStatus').textContent=data.active.map(model=>model.model+' · '+model.provider).join(' → ')+' · key memory only';line('completed','Decision model configured for subsequent agents.');}catch(error){$('modelStatus').textContent=error.message;line('failed',error.message);}finally{button.disabled=false;}}
 async function loadSkills(){try{const skills=await api('/api/skills');$('skills').innerHTML=skills.map(skill=>`<div><b>${esc(skill.name)}</b><br><span class="muted">${esc(skill.phase)}</span></div>`).join('');}catch(error){$('skills').textContent=error.message;}}
+function toggleSessions(force){const body=$('sessionsBody'),btn=$('sessionsToggle');if(!body||!btn)return;const show=typeof force==='boolean'?force:body.hidden;body.hidden=!show;btn.setAttribute('aria-expanded',String(show));btn.textContent=show?'Hide saved sessions':'Show saved sessions';try{localStorage.setItem('rek-sessions-open',show?'1':'0');}catch{}if(show)loadSessions(true);}
+function showAgentPane(pane){const panes={graph:$('agentPane-graph'),details:$('agentPane-details')};if(!panes[pane])return;Object.entries(panes).forEach(([key,el])=>{if(el)el.classList.toggle('active',key===pane);});const navs={graph:$('agentsNavGraph'),details:$('agentsNavDetails')};Object.entries(navs).forEach(([key,el])=>{if(!el)return;const on=key===pane;el.classList.toggle('active',on);if(on)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});try{localStorage.setItem('rek-agent-pane',pane);}catch{}if(pane==='graph'){populateAgentScope();AgentsGraph.render(latestState);}}
+function populateAgentScope(){const sel=$('agentScope');if(!sel)return;const cur=sel.value;const opts=['<option value="active">Active run'+(latestState?.target?' · '+esc(latestState.target):(runId?' · '+esc(runId):''))+'</option>'];for(const s of sessions){if(s.run_id===runId)continue;opts.push(`<option value="${esc(s.run_id)}">${esc(s.target||s.run_id)} · ${esc(sessionTime(s.updated))}</option>`);}sel.innerHTML=opts.join('');sel.value=(cur&&[...sel.options].some(o=>o.value===cur))?cur:'active';}
+async function onAgentScope(){const sel=$('agentScope');const v=sel.value;if(v==='active'){AgentsGraph.render(latestState);return;}sel.disabled=true;AgentsGraph.reset();try{await openSession(v);}finally{sel.disabled=false;}showView('overview');showAgentPane('graph');}
 document.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('.clickable[tabindex]')){event.preventDefault();event.target.click();}});
 applyTheme(document.documentElement.dataset.theme);Flow.start();Resources.start();Flow.render(null);
+try{if(localStorage.getItem('rek-sessions-open')==='1')toggleSessions(true);}catch{}
+try{const savedPane=localStorage.getItem('rek-agent-pane');if(savedPane==='graph')showAgentPane('graph');}catch{}
 loadModels();loadSkills();loadPrograms(true);loadSessions(true);if(runId)connect();

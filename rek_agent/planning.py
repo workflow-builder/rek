@@ -138,6 +138,30 @@ def planner_state(engine, max_chars: int = MAX_PLANNER_STATE_CHARS) -> dict:
         for fact in snapshot.get("facts", [])[-50:]
     ], lambda item: item["content"], 22)
 
+    advisory_leads = _unique([
+        {"content": _clip(fact.get("content"), 240)}
+        for fact in snapshot.get("facts", [])
+        if fact.get("source") == "advisory-lead"
+    ], lambda item: item["content"], 8)
+
+    observed_api_endpoints = []
+    for asset in snapshot.get("assets", []):
+        if asset.get("type") != "endpoint":
+            continue
+        try:
+            import json as _json
+            meta = _json.loads(asset.get("data") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(meta, dict) or meta.get("source") != "js-analysis":
+            continue
+        observed_api_endpoints.append({
+            "url": _clip(asset.get("value"), 220),
+            "method": meta.get("observed_method", "GET"),
+            "parameters": (meta.get("parameters") or [])[:8],
+        })
+    observed_api_endpoints = _unique(observed_api_endpoints, lambda item: item["url"], 20)
+
     coverage_summary = {}
     untested_apps = []
     for item in snapshot.get("coverage", []):
@@ -151,6 +175,10 @@ def planner_state(engine, max_chars: int = MAX_PLANNER_STATE_CHARS) -> dict:
     state = {
         "target": snapshot.get("target", ""),
         "operator_goals": _clip(snapshot.get("operator_goals", ""), 1200),
+        "advisory_leads_unverified": advisory_leads,
+        "js_observed_endpoints": observed_api_endpoints,
+        "route_portfolio": snapshot.get("route_portfolio", [])[:12],
+        "target_health_paused": snapshot.get("target_health", [])[:8],
         "technologies": service_map.get("technologies", []),
         "technology_guidance": service_map.get("technology_guidance", [])[:12],
         "services": services,
@@ -177,11 +205,14 @@ def planner_state(engine, max_chars: int = MAX_PLANNER_STATE_CHARS) -> dict:
 
 
 class ModelPlanner:
-    def __init__(self, client: Optional[LLMClient] = None):
+    def __init__(self, client: Optional[LLMClient] = None, state_filter=None):
         self.client = client or LLMClient()
+        self.state_filter = state_filter
 
     def propose(self, engine) -> list[dict]:
         state = planner_state(engine)
+        if self.state_filter is not None:
+            state = self.state_filter(state, engine)
         system = """You are REK's research coordinator directing an authorized read-only vulnerability-research team.
 Think like an experienced application-security researcher, not a scanner. First understand the observed application, JavaScript and service map. Then choose only high-value, falsifiable questions that can change what the team does next.
 Use the service map's technologies and technology_guidance to tailor the next step to the stack: SPA/source-map analysis, Java/.NET object state, Node middleware, PHP routing/session behavior, API Gateway authentication and Cloudflare edge limits are different research paths. Do not turn a stack label into a vulnerability claim.
@@ -193,24 +224,96 @@ Allowed role/skill pairs:
 - cors-reviewer + api-recon: deterministic read-only CORS test on one exact observed endpoint (goal only needs url).
 - redirect-reviewer + client-side-security: deterministic read-only redirect test on an exact observed route and an observed redirect-like query parameter (goal needs url and parameter).
 - misconfiguration-analyst + security-misconfiguration: deterministic read-only security-header review on one exact observed application URL (goal only needs url).
+- js-analyst + api-recon: fetch an observed application URL and its public JS bundles/source maps to extract real API endpoints, parameter names, base URLs and version-based advisory leads (goal only needs url).
+- api-differential + api-recon: bounded read-only GET auth-filter and normalization differential on one observed non-PII API endpoint URL (goal needs url; PII/customer-record paths are automatically excluded from path rewriting and HTTP-200 error envelopes/SPA shells never count as bypasses).
+Advisory leads in advisory_leads_unverified are version-match hints only: never turn a CVE into a claim without proving the vulnerable API or DOM behavior in an observed response. URLs in js_observed_endpoints are observed from scripts and are valid planner URLs.
+Portfolio and health rules:
+- Use route_portfolio to avoid repeating directions already marked falsified or blocked; reopen a blocked/falsified direction ONLY when new concrete evidence or a materially different mechanism justifies it, and state what changed.
+- Never propose URLs on hosts listed in target_health_paused (WAF Turnstile/rate-limit cooldown is active — proposing more requests there wastes budget).
+- Build serial chains: only propose downstream exploit steps after prerequisite facts/findings exist in the brief; later steps must use real observed outputs.
+Allowed exploit construction roles:
+- exploit-agent + exploit-construction: short-lived model-driven exploit mission to construct custom PoCs via sandboxed scripts, live CVE/report intel tools and differential probes. Include a concrete url, narrow outcome objective, falsifiable hypothesis and specific constraints (e.g. read-only, non-destructive).
+- exploit-mission + exploit-construction: deterministic context-aware exploit synthesizer proven by independent replay (vuln_class: xss with browser marker verification, ssti with arithmetic canary, cmdi with non-destructive shell arithmetic, or sqli with boolean differential). Goal needs observed url, observed parameter (optional for ssti/cmdi/sqli), and vuln_class.
 Each item must be:
-{"role":"autonomous-researcher|evidence-challenger|cors-reviewer|redirect-reviewer|misconfiguration-analyst","skill":"<matching skill above>","goal":{"url":"EXACT observed URL with no invented path or query value","objective":"one narrow behavior to test","hypothesis":"falsifiable statement predicting a concrete vulnerability-relevant effect","experiment":"short experiment name","next_step":"decision this result will inform","methods":["GET"]},"rationale":"cite the specific observed route, script, flow, service or experiment that justifies this work","competition_group":"optional shared hypothesis id","priority":1}
+{"role":"autonomous-researcher|exploit-agent|evidence-challenger|cors-reviewer|redirect-reviewer|misconfiguration-analyst|js-analyst|api-differential|exploit-mission","skill":"<matching skill above>","goal":{"url":"EXACT observed URL with no invented path or query value","objective":"one narrow behavior to test","hypothesis":"falsifiable statement predicting a concrete vulnerability-relevant effect","experiment":"short experiment name","next_step":"decision this result will inform","methods":["GET"]},"rationale":"cite the specific observed route, script, flow, service or experiment that justifies this work","competition_group":"optional shared hypothesis id","priority":1}
 Strict URL rule: copy a URL from the brief's observed endpoints/services. Never invent path segments, object IDs or query parameter values. If an observed URL has a parameter with an empty/example value, do not fill in an arbitrary value; use the exact observed URL and let the research worker test from evidence.
 For autonomous-researcher, state a concrete abuse or failure hypothesis (for example: exposed source map discloses internal code; sibling-tenant config leaks to unauthenticated GET; SSO/redirect parameter trusts an external destination). Reject your own proposal if it is only 'endpoint returns 403/404', 'requires an API key', 'test arbitrary/nonexistent route', 'test a parameterized endpoint', or a generic checklist item.
 Prefer observed APIs, service boundaries, object ownership, SSO/OAuth returns, transaction logic and sensitive JavaScript flows. Downgrade marketing pages, fixed advertising redirects, hardening headers, generated canary URLs and generic reflection checks. Never propose state-changing routes, credential use, user-object enumeration, purchases, opt-ins, transfers, callbacks or targets outside state.
 For a valuable uncertain question, assign two different experiments the same competition_group so independent workers can challenge each other. Stop a line with repeated negative or inconclusive evidence unless new facts change the rationale. If no useful new experiment remains, return []."""
-        response = self.client.chat(system, [user_text(json.dumps(state, default=str))], [])
-        text = response.text.strip()
-        if text.startswith("```"):
-            text = text.strip("`")
-            if text.startswith("json"):
-                text = text[4:].strip()
-        try:
-            value = json.loads(text)
-        except ValueError as exc:
-            raise ValueError("model planner returned non-JSON output") from exc
+        messages = [user_text(json.dumps(state, default=str))]
+        from .playbook import load_operator_playbook
+        pb = load_operator_playbook(9000, run_dir=getattr(engine, "run_dir", None))
+        if pb:
+            messages.append(user_text(
+                "Operator playbook & falsified ledger — apply the scope, exclusion, role-suitability, and falsified-lead rules "
+                "in this operator-supplied context for the current engagement; never re-propose falsified leads or roles excluded here:\n" + pb
+            ))
+        response = self.client.chat(system, messages, [])
+        text = (response.text or "").strip()
+        import re as _re
+        text = _re.sub(r"<think>.*?</think>", "", text, flags=_re.S).strip()
+        # Also strip an unclosed trailing <think> if reasoning consumed budget
+        if text.startswith("<think>") and "</think>" not in text:
+            text = ""
+
+        def _repair_json(s: str) -> str:
+            # Remove trailing commas before ] or } (outside string literals best-effort via simple regex on non-quote-adjacent text)
+            prev = None
+            cur = s
+            for _ in range(4):
+                prev = cur
+                cur = _re.sub(r",(\s*[\]\}])", r"\1", cur)
+                if cur == prev:
+                    break
+            return cur
+
+        candidates = []
+        candidates.append(text)
+        for fm in _re.finditer(r"```(?:json|JSON)?\s*(.*?)```", text, flags=_re.S):
+            candidates.append(fm.group(1).strip())
+        # Bracket-balanced candidates starting at each '[' (handles prose + embedded arrays)
+        for idx, ch in enumerate(text):
+            if ch == "[":
+                candidates.append(text[idx:])
+        value = None
+        dec = json.JSONDecoder(strict=False)
+        for cand in candidates:
+            cand = _repair_json(cand.strip())
+            if not cand:
+                continue
+            try:
+                value = json.loads(cand)
+                break
+            except ValueError:
+                pass
+            # Try raw_decode prefix (ignores trailing prose after complete JSON array/object)
+            for start_pos, cch in enumerate(cand):
+                if cch in "[{":
+                    try:
+                        val, _end = dec.raw_decode(cand[start_pos:])
+                        value = val
+                        break
+                    except ValueError:
+                        continue
+            if value is not None:
+                break
+        if value is None:
+            # Last resort: decode individual top-level JSON objects embedded in prose
+            objs = []
+            for m in _re.finditer(r"\{", text):
+                try:
+                    obj, _end = dec.raw_decode(text[m.start():])
+                    if isinstance(obj, dict) and "goal" in obj:
+                        objs.append(obj)
+                except ValueError:
+                    continue
+            if objs:
+                value = objs
+        if value is None:
+            preview = (text[:300] + " ... " + text[-300:]) if len(text) > 620 else text
+            raise ValueError(f"model planner returned non-JSON output (stop={getattr(response, 'stop_reason', '')}, len={len(text)}): {preview[:500]!r}")
         if isinstance(value, dict):
-            value = value.get("intents", [])
+            value = value.get("intents") or value.get("experiments") or value.get("proposals") or []
         if not isinstance(value, list):
             raise ValueError("model planner must return a JSON array")
         proposals = []

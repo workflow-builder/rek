@@ -365,3 +365,61 @@ pre, .log { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: an
 @media (prefers-reduced-motion: reduce) {
   .pulse { display: none; }
 }
+
+/* Agents view: left sub-nav + Graph / Agent details panes */
+.agents-layout { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 20px; align-items: start; }
+.agents-nav { position: sticky; top: 56px; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.agents-nav-item { justify-content: flex-start; width: 100%; border: 0; border-radius: 7px; background: none; color: var(--muted); font-weight: 500; }
+.agents-nav-item:hover { background: var(--soft); color: var(--text); }
+.agents-nav-item.active { background: color-mix(in srgb, var(--accent) var(--tint), var(--surface)); color: var(--text); font-weight: 600; }
+.agents-nav-item.active .icon { color: var(--accent); }
+.agent-pane { display: none; }
+.agent-pane.active { display: block; }
+.agent-pane .split { margin-bottom: 20px; }
+
+/* Agent network diagram */
+.arch-intro { margin: 2px 0 14px; max-width: 78ch; }
+.agent-net { position: relative; border: 1px solid var(--line); border-radius: 12px; background:
+  radial-gradient(circle, var(--line) 1px, transparent 1.4px) 0 0 / 20px 20px, var(--surface); }
+.agent-net-svg { display: block; width: 100%; height: auto; min-height: 420px; max-height: 74vh; }
+.agent-net-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; }
+.net-edge { stroke-linecap: round; }
+.net-edge.grey { stroke: var(--line-strong); stroke-width: .7; opacity: .14; fill: none; }
+.net-edge.green { stroke: var(--clear); stroke-width: .8; opacity: .3; }
+.net-node { stroke: var(--surface); stroke-width: 1.5; opacity: .9; cursor: pointer; transition: opacity .12s; }
+.net-node:hover { opacity: 1; stroke-width: 2.5; }
+.net-node.finding { stroke: var(--finding); stroke-width: 2.5; }
+.net-node.failed { opacity: .5; }
+.net-node.running { stroke: var(--active); stroke-width: 2.5; }
+.net-anchor { opacity: .92; }
+.net-anchor-text { fill: var(--on-accent); font: 600 12px var(--mono); text-anchor: middle; dominant-baseline: middle; }
+.net-label { fill: var(--text); font: 11px var(--mono); text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.agent-net-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 14px; font: 12px var(--mono); color: var(--muted); }
+.net-scope { display: inline-flex; align-items: center; gap: 7px; font: 12px var(--mono); color: var(--muted); }
+.net-scope select { min-height: 32px; max-width: 280px; }
+button.net-key { min-height: 28px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: 12px var(--mono); cursor: pointer; }
+button.net-key:hover { border-color: var(--line-strong); color: var(--text); }
+button.net-key.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) var(--tint), var(--surface)); }
+.net-key b { color: var(--text); }
+.net-key.static { cursor: default; }
+.net-key { display: inline-flex; align-items: center; gap: 7px; }
+.net-swatch { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--surface); flex: none; }
+.net-line { width: 20px; height: 0; border-top-width: 2px; border-top-style: solid; flex: none; }
+.net-line.green { border-top-color: var(--clear); }
+.net-line.grey { border-top-color: var(--line-strong); }
+@media (max-width: 900px) {
+  .agents-layout { grid-template-columns: 1fr; }
+  .agents-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .agents-nav-item { width: auto; }
+}
+
+/* Compact collapsible custom goals (keeps Main goal prominent, leaves room for remaining boxes) */
+.custom-goals-details { border: 1px dashed var(--line, rgba(127,127,127,.3)); border-radius: 8px; background: var(--surface); }
+.custom-goals-details > summary { list-style: none; cursor: pointer; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--muted); user-select: none; display: flex; align-items: center; gap: 6px; }
+.custom-goals-details > summary::-webkit-details-marker { display: none; }
+.custom-goals-details > summary::before { content: '▸'; font-size: 11px; color: var(--accent); }
+.custom-goals-details[open] > summary::before { content: '▾'; }
+.custom-goals-details .custom-goals-body { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; }
+.custom-goals-details .role.goal { padding: 5px 8px; }
+.custom-goals-details .goal-text { -webkit-line-clamp: 1; font-size: 12px; }
+.custom-goals-details .goal-note { margin: 2px 2px 0; font-size: 11px; line-height: 1.3; }

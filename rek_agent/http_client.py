@@ -60,6 +60,7 @@ class ResearchHttpClient:
         governor: Optional[NoiseGovernor] = None,
         default_headers: Optional[dict] = None,
         method_allowed=None,
+        health_monitor=None,
     ):
         if not scope.enforcing:
             raise ValueError("HTTP research requires a positive scope")
@@ -69,6 +70,7 @@ class ResearchHttpClient:
         self.governor = governor or NoiseGovernor()
         self.default_headers = dict(default_headers or {})
         self.method_allowed = method_allowed or (lambda method: True)
+        self.health_monitor = health_monitor
 
     def _check(self, url: str) -> None:
         bad = self.scope.check_targets([url])
@@ -91,6 +93,10 @@ class ResearchHttpClient:
         chain = []
         for redirect_number in range(spec.max_redirects + 1):
             self._check(current.url)
+            if self.health_monitor is not None:
+                allowed, reason = self.health_monitor.check_allowed(current.url)
+                if not allowed:
+                    raise HttpResearchError(f"host health pause: {reason} ({current.url})")
             self.governor.wait(current.url)
             session = requests.Session()
             session.cookies.update(current.cookies)
@@ -119,6 +125,8 @@ class ResearchHttpClient:
                     chunks.extend(chunk)
                 elapsed = (time.monotonic() - started) * 1000
             except requests.RequestException as exc:
+                if self.health_monitor is not None:
+                    self.health_monitor.record(current.url, error=str(exc))
                 raise HttpResearchError(f"{current.method} {current.url} failed: {exc}") from exc
             finally:
                 try:
@@ -134,6 +142,11 @@ class ResearchHttpClient:
                     delay = 5
                 self.governor.backoff(current.url, delay)
             response_headers = dict(raw.headers)
+            if self.health_monitor is not None:
+                self.health_monitor.record(
+                    current.url, status=raw.status_code, headers=response_headers,
+                    body_text=bytes(chunks[:12000]).decode("utf-8", "replace"),
+                )
             evidence_id = self.recorder.record_http(
                 method=current.method, url=current.url,
                 request_headers=dict(prepared.headers), request_body=current.body,

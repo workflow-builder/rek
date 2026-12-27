@@ -39,7 +39,8 @@ from .skills import load_skills
 app = Flask(__name__, static_folder=None)
 _ASSETS = {
     "app.js": "application/javascript", "flow.js": "application/javascript",
-    "resources.js": "application/javascript", "style.css": "text/css",
+    "resources.js": "application/javascript", "agents_graph.js": "application/javascript",
+    "style.css": "text/css",
 }
 
 
@@ -156,6 +157,7 @@ def _run_agent(run: Run):
     def emit(kind: str, data: dict):
         run.events.put({"kind": kind, "data": data, "t": time.time()})
 
+    run.error = ""
     run.engine.on_event = emit
     try:
         if run.stop_requested:
@@ -165,10 +167,28 @@ def _run_agent(run: Run):
             run.error = report.get("stopped_reason", "")
     except Exception as exc:
         run.error = str(exc)
+        run.engine.status = "failed"
         emit("stopped", {"reason": f"error: {exc}"})
     finally:
         run.done = True
         run.events.put({"kind": "_end", "data": {}, "t": time.time()})
+
+
+def _start_run_thread(run: Run) -> bool:
+    """Start a run thread unless one is already alive; safe against double-clicks/resume races."""
+    with _SESSION_LOCK:
+        if run.thread is not None and run.thread.is_alive():
+            return False
+        run.done = False
+        run.error = ""
+        run.stop_requested = False
+        if run.engine is not None:
+            run.engine.stop_event.clear()
+            run.engine.status = "running"
+            run.engine.resume()
+        run.thread = threading.Thread(target=_run_agent, args=(run,), daemon=True, name=run.run_id)
+        run.thread.start()
+        return True
 
 
 def create_hunt(
@@ -193,8 +213,7 @@ def create_hunt(
     engine._new_run()
     run = Run(run_id=engine.run_id, target=profile.target, db=str(engine.graph.path), engine=engine)
     RUNS[run.run_id] = run
-    run.thread = threading.Thread(target=_run_agent, args=(run,), daemon=True, name=run.run_id)
-    run.thread.start()
+    _start_run_thread(run)
     return run
 
 
@@ -243,6 +262,11 @@ def load_hunt(run_dir: str | Path, adaptive: Optional[bool] = None) -> Run:
     engine._planned_keys = {
         (task["role"], task["skill"], task["goal"]) for task in engine.graph.list_tasks()
     }
+    engine._operator_keys = {
+        (task["role"], task["skill"], task["goal"])
+        for task in engine.graph.list_tasks()
+        if '"operator": true' in (task.get("goal") or "")
+    }
     if engine.config.adaptive:
         from .planning import ModelPlanner
         try:
@@ -251,7 +275,7 @@ def load_hunt(run_dir: str | Path, adaptive: Optional[bool] = None) -> Run:
             pass
         engine.planner = ModelPlanner()
     control = engine.queue.run_snapshot(engine.run_id)
-    engine.status = control["state"]
+    engine.status = "completed" if control["state"] in {"running", "created"} else control["state"]
     run = Run(
         run_id=engine.run_id, target=profile.target, db=str(engine.graph.path),
         engine=engine, done=True,
@@ -521,7 +545,12 @@ def start_hunt():
             scope_entries = []
         if selected_program:
             profile = EngagementProfile.from_file(_program_path(selected_program))
-            target = profile.target
+            if target:
+                if profile.scope_gate().check_targets([target]):
+                    raise ValueError(f"target '{target}' is outside the selected program's approved scope")
+            else:
+                target = profile.target
+            profile.target = target
             if scope_entries and any(profile.scope_gate().check_targets([entry]) for entry in scope_entries):
                 raise ValueError("custom scope must be a subset of the selected program")
         elif scope_entries:
@@ -531,8 +560,18 @@ def start_hunt():
             )
         elif _DEFAULTS["profile"]:
             profile = EngagementProfile.from_file(_DEFAULTS["profile"])
+            if target:
+                if profile.scope_gate().check_targets([target]):
+                    raise ValueError(
+                        f"target '{target}' is outside the console's default profile scope; "
+                        "select a saved program or enter its authorized scope explicitly"
+                    )
+                profile.target = target
         else:
             profile = _profile_for(target)
+        bad_target = profile.scope_gate().check_targets([profile.target])
+        if bad_target:
+            raise ValueError("target is outside the approved scope entries: " + ", ".join(bad_target))
         goals = str(body.get("goals") or "").strip()
         if len(goals) > 4000:
             raise ValueError("research direction must not exceed 4000 characters")
@@ -671,14 +710,18 @@ def resume(run_id: str):
     run = RUNS.get(run_id)
     if not run or not run.engine:
         return jsonify({"error": "unknown run"}), 404
-    run.engine.resume()
     pending = run.engine.queue.counts(run_id)
     queued = pending.get("queued", 0) + pending.get("running", 0)
-    if run.done:
-        run.done = False
-        run.thread = threading.Thread(target=_run_agent, args=(run,), daemon=True, name=run.run_id)
-        run.thread.start()
-    return jsonify({"resumed": True, "queued": queued})
+    saved_goals = (run.engine.profile.source.get("operator_goals") or "").strip()
+    if queued == 0 and saved_goals and run.done:
+        # Operator expects Resume with saved custom goals to continue researching them.
+        run.engine.operator_followup_only = True
+        run.engine.enqueue_operator_goals(saved_goals)
+        pending = run.engine.queue.counts(run_id)
+        queued = pending.get("queued", 0) + pending.get("running", 0)
+    started = _start_run_thread(run)
+    running = bool(run.thread and run.thread.is_alive())
+    return jsonify({"resumed": started or running, "already_running": not started, "queued": queued})
 
 
 @app.post("/api/agent/<run_id>/goals")
@@ -697,12 +740,93 @@ def update_goals(run_id: str):
     profile.notes = (base_notes + ("\n\nOperator research direction:\n" + goals if goals else ""))[:12_000]
     profile.source = {**profile.source, "operator_goals": goals}
     profile.save(run.engine.run_dir / "profile.json", overwrite=True)
+
+    if goals:
+        run.engine.operator_followup_only = True
+    task_ids = run.engine.enqueue_operator_goals(goals) if goals else []
+    started = False
+    if task_ids:
+        started = _start_run_thread(run)
+        if not started and run.thread and run.thread.is_alive():
+            # Engine is already running and will claim the newly queued tasks; keep queue unpaused.
+            run.engine.resume()
+    running = bool(run.thread and run.thread.is_alive())
     run.engine.graph.add_fact(
         "Operator research direction updated: " + goals if goals else "Operator research direction cleared",
         source="operator", agent_id="operator", task_id="steering",
     )
-    run.events.put({"kind": "operator_goals", "data": {"goals": goals}, "t": time.time()})
-    return jsonify({"run_id": run_id, "research_direction": goals, "resumed": False})
+    run.events.put({
+        "kind": "operator_goals", "t": time.time(),
+        "data": {"goals": goals, "queued": len(task_ids), "task_ids": task_ids},
+    })
+    return jsonify({
+        "run_id": run_id, "research_direction": goals,
+        "queued": len(task_ids), "task_ids": task_ids,
+        "resumed": bool(task_ids and (started or running)), "running": running,
+    })
+
+
+@app.post("/api/agent/<run_id>/intents")
+def submit_intents(run_id: str):
+    """Submit structured, scope-checked research proposals into a run's durable queue."""
+    run = RUNS.get(run_id)
+    if not run or not run.engine:
+        return jsonify({"error": "unknown run"}), 404
+    body = request.get_json(force=True, silent=True) or {}
+    proposals = body.get("proposals")
+    if proposals is None:
+        proposals = [body]
+    if not isinstance(proposals, list) or not proposals or len(proposals) > 10:
+        return jsonify({"error": "proposals must be a list of 1 to 10 intent objects"}), 400
+
+    from .skills import select_skills
+
+    queued, rejected = [], []
+    engine = run.engine
+    for item in proposals:
+        try:
+            if not isinstance(item, dict):
+                raise ValueError("proposal must be an object")
+            role = str(item.get("role") or "")
+            if role not in (engine.PLANNER_ROLES | engine.METHOD_ROLES | {"surface-mapper"}):
+                raise ValueError(f"unsupported role: {role or 'missing'}")
+            default_skill = engine.ROLE_DEFAULT_SKILLS.get(role, "")
+            skill = str(item.get("skill") or default_skill)
+            if not select_skills([skill]):
+                raise ValueError(f"unknown skill: {skill}")
+            goal = item.get("goal")
+            if not isinstance(goal, dict):
+                raise ValueError("goal must be an object")
+            goal = {k: v for k, v in goal.items() if k != "operator"}
+            url = goal.get("url")
+            if role in engine.METHOD_ROLES or role == "surface-mapper":
+                script_ok = role == "exploit-script" and isinstance(goal.get("script"), str) and 1 <= len(goal["script"]) <= 64_000
+                if not script_ok and (not url or not isinstance(url, str) or not url.startswith(("http://", "https://"))):
+                    raise ValueError(f"{role} requires an absolute HTTP(S) url")
+            if url and engine.scope.check_targets([url]):
+                raise ValueError("url is outside approved scope")
+            domain = goal.get("domain")
+            if domain and engine.scope.check_targets([f"https://{domain}"]):
+                raise ValueError("domain is outside approved scope")
+            priority = max(-100.0, min(150.0, float(item.get("priority", 110))))
+            payload = {**goal, "operator": True}
+            intent_id = engine._queue_intent(role, skill, payload, priority=priority, asset_id=goal.get("asset_id"))
+            if intent_id:
+                queued.append({"intent_id": intent_id, "role": role, "url": url or domain})
+            else:
+                rejected.append({"role": role, "reason": "duplicate or operator task budget already queued"})
+        except Exception as exc:  # noqa: BLE001 - report per-proposal validation errors without failing batch
+            rejected.append({"role": item.get("role") if isinstance(item, dict) else "", "reason": str(exc)[:240]})
+
+    if queued:
+        engine.operator_followup_only = True
+    if queued and not (run.thread and run.thread.is_alive()):
+        # Resume existing queued work rather than replaying a whole initial recon seed.
+        engine.queue.resume(engine.run_id)
+        engine.resume()
+        _start_run_thread(run)
+    running = bool(run.thread and run.thread.is_alive())
+    return jsonify({"run_id": run_id, "queued": queued, "rejected": rejected, "running": running})
 
 
 @app.post("/api/agent/<run_id>/findings/<int:finding_id>")
@@ -977,7 +1101,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.host not in {"127.0.0.1", "localhost", "::1"}:
         parser.error("the hunt console only binds to loopback")
-    token = secrets.token_urlsafe(32)
+    token = os.environ.get("REK_CONSOLE_TOKEN") or secrets.token_urlsafe(32)
     explicit_adaptive = args.adaptive
     if args.adaptive is None:
         args.adaptive = True
