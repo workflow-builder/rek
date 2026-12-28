@@ -27,6 +27,10 @@ function showView(view){
   if(view==='programs'){loadPrograms(true);loadSessions();loadModels();loadSettings();}
   if(view==='overview'){populateAgentScope();AgentsGraph.render(latestState);}
   if(view==='resources')Resources.load(true);
+  if(view==='methodology'){
+    if(typeof Methodology!=='undefined')Methodology.load();
+    else {const message=$('rkl-status-message')||$('methodologyContent');message.hidden=false;message.textContent='Restart the REK console to load the Methodology update, then reload this page.';}
+  }
   if(settings)showProgramPane('settings');
 }
 async function startHunt(){const target=$('target').value.trim();if(!target){$('target').focus();return;}const button=$('startResearchButton');button.disabled=true;try{const scope=$('scope').value.trim();const data=await api('/api/hunts',{method:'POST',body:JSON.stringify({target,scope,goals:$('goals').value.trim(),program:$('programSelect').value,settings:runSettings()})});runId=data.run_id;rememberRun(runId);ensureInteractionRun();$('log').innerHTML='';line('running','Started autonomous research on '+data.target);recordInteraction({category:'system',status:'running',title:'Research started',detail:data.target,time:Date.now()/1000});connect();showView('home');loadSessions(true);}catch(error){notify(error.message);line('failed',error.message);recordInteraction({category:'system',status:'failed',title:'Could not start research',detail:error.message,time:Date.now()/1000});}finally{button.disabled=false;}}

@@ -1,0 +1,372 @@
+#rek-methodology {
+      --paper:light-dark(#fbfaf6,#131513);--panel:light-dark(#ffffff,#1b1d1b);
+      --wash:light-dark(#f5f4ef,#232623);--rule:light-dark(#e3e1da,#303430);
+      --edge:light-dark(#cfccc2,#474c47);--ink:light-dark(#1d1f1d,#f0f0ea);
+      --faint:light-dark(#5f655f,#a2a8a1);--orange:light-dark(#c4570f,#e08038);
+      --paint:var(--orange);--against:light-dark(#fff,#1b1206);
+      --positive:light-dark(#137457,#65c5a2);--other:light-dark(#168268,#4ab18e);
+      --soft-orange:color-mix(in srgb,var(--paint) 10%,var(--panel));
+      --soft-green:color-mix(in srgb,var(--other) 11%,var(--panel));
+      --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+      --pad:clamp(14px,2cqi,20px);
+      container:reklab / inline-size;isolation:isolate;background:var(--paper);color:var(--ink);
+      border:1px solid var(--rule);border-radius:14px;
+      font:14px/1.45 -apple-system,BlinkMacSystemFont,Inter,"Segoe UI",Helvetica,Arial,sans-serif;
+      font-variant-numeric:tabular-nums;text-align:left;
+    }
+    #rek-methodology * {box-sizing:border-box}
+    #rek-methodology [hidden] {display:none!important}
+    #rek-methodology :is(h1,h2,h3,p) {margin:0;letter-spacing:normal;color:inherit;line-height:inherit}
+    #rek-methodology button {
+      appearance:none;color:inherit;background:none;border:0;padding:0;font:inherit;
+      margin:0;min-width:0;text-align:inherit;letter-spacing:normal;box-shadow:none;
+    }
+    #rek-methodology button:focus-visible {outline:2px solid var(--orange);outline-offset:2px}
+    #rek-methodology button:disabled {opacity:.4;cursor:default}
+    #rek-methodology .rk-icon {width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    #rek-methodology .rk-top {display:flex;align-items:center;gap:11px;padding:14px var(--pad);border-bottom:1px solid var(--rule);background:var(--panel);border-radius:14px 14px 0 0;font-size:13px}
+    #rek-methodology .rk-brand {display:flex;align-items:center;gap:6px;font-size:17px;font-weight:750;letter-spacing:-.55px}
+    #rek-methodology .rk-brand svg {width:25px;height:25px;fill:var(--paint)}
+    #rek-methodology .rk-dim {color:var(--faint)}
+    #rek-methodology .rk-top .rk-icon {width:13px;height:13px;color:var(--faint)}
+    #rek-methodology .rk-top b {font-weight:620}
+    #rek-methodology .rk-date {margin-left:auto;color:var(--faint);font:11.5px var(--mono)}
+    #rek-methodology .rk-main {padding:0 var(--pad) var(--pad)}
+    #rek-methodology .rk-score {display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:clamp(18px,3.8cqi,44px);align-items:center;padding:20px 0}
+    #rek-methodology .rk-total {display:flex;align-items:center;gap:12px}
+    #rek-methodology .rk-total strong {font-size:34px;font-weight:610;letter-spacing:-1.5px;line-height:1.15}
+    #rek-methodology .rk-total strong small {font-size:21px;letter-spacing:-.5px;color:var(--faint);font-weight:450}
+    #rek-methodology .rk-total span {font-size:13px;font-weight:550;line-height:1.25;white-space:pre-line}
+    #rek-methodology .rk-cells {display:grid;grid-template-columns:1fr;gap:3px;margin-bottom:8px}
+    #rek-methodology .rk-cells i {height:9px;border-radius:2px;background:var(--edge)}
+    #rek-methodology .rk-key {display:flex;gap:6px 14px;flex-wrap:wrap;justify-content:space-between;font-size:12px;color:var(--faint);line-height:1.2}
+    #rek-methodology .rk-key span {display:flex;gap:5px;align-items:center}
+    #rek-methodology .rk-key i {display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--edge)}
+    #rek-methodology .rk-key b {font-weight:620;color:var(--ink)}
+    #rek-methodology .rk-btn {display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--edge);background:var(--panel);padding:8px 13px;border-radius:7px;font-size:13px;font-weight:550;white-space:nowrap;line-height:1.35}
+    #rek-methodology .rk-btn:hover:not(:disabled) {background:var(--wash);border-color:var(--faint)}
+    #rek-methodology .rk-btn.rk-mainbtn {background:var(--orange);border-color:var(--orange);color:var(--against)}
+    #rek-methodology .rk-btn.rk-mainbtn:hover {background:color-mix(in srgb,var(--orange),var(--ink) 12%)}
+    #rek-methodology .rk-box {background:var(--panel);border:1px solid var(--rule);border-radius:11px}
+    #rek-methodology .rk-head {display:flex;gap:13px;align-items:center;padding:18px var(--pad);border-bottom:1px solid var(--rule);scroll-margin-top:65px}
+    #rek-methodology .rk-emblem {display:grid;place-items:center;background:var(--soft-orange);width:45px;height:45px;border-radius:10px;color:var(--orange);flex:none}
+    #rek-methodology .rk-emblem svg {width:29px;height:29px}
+    #rek-methodology .rk-heading {display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+    #rek-methodology .rk-heading h1 {font-size:23px;letter-spacing:-.65px;font-weight:620;line-height:1.25}
+    #rek-methodology .rk-tag {display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:570;color:var(--positive);background:var(--soft-green);border-radius:20px;padding:3px 8px}
+    #rek-methodology .rk-tag svg {width:14px;height:14px}
+    #rek-methodology .rk-tag.rk-open {color:var(--faint);background:var(--wash)}
+    #rek-methodology .rk-meta {display:flex;flex-wrap:wrap;gap:2px 8px;color:var(--faint);margin-top:5px;font-size:12.5px;align-items:center}
+    #rek-methodology .rk-meta span+span:before {content:"·";margin-right:8px}
+    #rek-methodology .rk-meta span:first-child {font:12px var(--mono)}
+    #rek-methodology .rk-clock {margin-left:auto;text-align:right;flex:none}
+    #rek-methodology .rk-clock strong {display:block;font:550 23px/1.3 var(--mono);letter-spacing:-.9px}
+    #rek-methodology .rk-clock small {color:var(--faint);font-size:12px}
+    #rek-methodology h2 {font-size:14px;font-weight:620}
+    #rek-methodology .rk-graph {
+      --path:light-dark(#80ad9e,#589784);
+      --sky:light-dark(#246c9f,#85cdf8);--plan:light-dark(#7453ad,#c9abfc);
+      --question:light-dark(#ae500d,#f4a269);--found:light-dark(#a3225f,#f486ae);
+      --ok:light-dark(#157458,#74d3ad);--reverse:light-dark(#ffffff,#121811);
+      container:rkgraph / inline-size;min-width:0;padding:0 var(--pad) var(--pad)
+    }
+    #rek-methodology .rk-graph-tools {display:flex;align-items:center;justify-content:space-between;gap:8px 14px;padding:12px 0;flex-wrap:wrap}
+    #rek-methodology .rk-graph-tools h2 {font-size:16px;font-weight:600;display:flex;align-items:center;gap:8px}
+    #rek-methodology .rk-graph-tools h2 svg {color:var(--faint);width:18px;height:18px}
+    #rek-methodology .rk-graph-tools .rk-btn {min-height:32px;padding:6px 10px;font-size:12px}
+    #rek-methodology .rk-graph-meta {font:12px/1.45 var(--mono);color:var(--faint);margin-right:auto}
+    #rek-methodology .rk-map {position:relative;background:radial-gradient(circle,var(--rule) 1px,transparent 1.4px) 0 0/20px 20px,var(--panel);border:1px solid var(--rule);border-radius:12px;isolation:isolate;overflow-anchor:none}
+    #rek-methodology .rk-wires {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:0}
+    #rek-methodology .rk-wire {stroke-width:1.8;fill:none;stroke:var(--path);stroke-linecap:round;stroke-linejoin:round}
+    #rek-methodology .rk-arrival {stroke-width:2.5;stroke:var(--ink)}
+    #rek-methodology .rk-node-list {--journey-columns:3;position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));row-gap:28px;column-gap:24px;padding:24px 5%;align-items:start}
+    #rek-methodology .rk-point {grid-row:var(--step-row);grid-column:var(--step-column);width:100%;display:grid;justify-items:center;align-content:start;gap:0;text-align:center;border-radius:8px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;padding-inline:2px;scroll-margin-block:90px}
+    #rek-methodology .rk-point time {color:var(--faint);font:11.5px/16px var(--mono);background:var(--panel);padding-inline:3px}
+    #rek-methodology .rk-ball {border:2px solid var(--panel);display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--node);color:var(--reverse);font:600 18px var(--mono);margin:7px 0 8px;transition:box-shadow .14s}
+    #rek-methodology .rk-point:hover .rk-ball {box-shadow:0 0 0 4px color-mix(in srgb,var(--node) 18%,transparent)}
+    #rek-methodology .rk-point[aria-pressed=true] .rk-ball {box-shadow:0 0 0 2.5px var(--ink),0 0 0 6px color-mix(in srgb,var(--node) 14%,var(--panel))}
+    #rek-methodology .rk-point[aria-pressed=true] time {color:var(--node);font-weight:650}
+    #rek-methodology .rk-point strong {min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:14px;font-weight:610;line-height:1.32;background:var(--panel);padding:1px 3px}
+    #rek-methodology .rk-point[aria-pressed=true] strong {color:var(--node)}
+    #rek-methodology .rk-point small {color:var(--faint);font-size:12.5px;line-height:1.35;min-width:0;width:100%;max-width:190px;white-space:normal;overflow-wrap:anywhere;padding:1px 3px;background:var(--panel);text-wrap:balance}
+    #rek-methodology .rk-detail {grid-column:1/-1;grid-row:var(--detail-row);position:relative;z-index:1;display:grid;row-gap:9px;background:var(--wash);margin:0;border:1px solid var(--rule);border-radius:9px;padding:14px 16px;min-width:0}
+    #rek-methodology .rk-detail-heading .rk-btn {font-size:11px;padding:5px 8px;margin-left:auto}
+    #rek-methodology .rk-detail-heading {display:flex;gap:7px 10px;align-items:center;flex-wrap:wrap}
+    #rek-methodology .rk-detail-number {display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:50%;font:600 12px var(--mono);background:var(--node);color:var(--reverse)}
+    #rek-methodology .rk-detail-heading h3 {min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;flex:1 1 220px;font-size:15px;font-weight:610;letter-spacing:-.2px}
+    #rek-methodology .rk-detail-heading time {font:12px var(--mono);color:var(--faint);margin-left:auto}
+    #rek-methodology .rk-detail p {font:inherit;line-height:1.5;text-wrap:pretty;max-width:88ch}
+    #rek-methodology .rk-citation {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;border-top:1px solid var(--rule);padding-top:9px;font-size:12px;color:var(--faint)}
+    #rek-methodology .rk-citation span:first-child {display:inline-flex;align-items:center;gap:6px;font-weight:550;color:var(--node)}
+    #rek-methodology .rk-citation span:first-child:before {content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+    #rek-methodology .rk-citation span:last-child {display:flex;gap:5px;align-items:center}
+    #rek-methodology .rk-citation svg {width:14px;height:14px}
+    #rek-methodology[data-expanded=yes] :is(.app-header,.tabs,.rk-score,.rk-footer) {display:none}
+    #rek-methodology[data-expanded=yes] .rk-main {padding:0}
+    #rek-methodology[data-expanded=yes] .rk-panes:not(.rk-all) {display:block}
+    #rek-methodology[data-expanded=yes] .rk-panes:not(.rk-all) #rkl-index {display:none}
+    #rek-methodology[data-expanded=yes] #rkl-single {border:0}
+    @container rkgraph (min-width:850px) {
+      #rek-methodology .rk-node-list {row-gap:34px;padding-block:28px}
+      #rek-methodology .rk-ball {width:52px;height:52px;font-size:20px;margin-block:10px}
+      #rek-methodology .rk-point strong {font-size:15px}
+      #rek-methodology .rk-point small {font-size:13px;max-width:245px}
+    }
+    @container rkgraph (max-width:560px) {
+      #rek-methodology .rk-node-list {--journey-columns:1;grid-template-columns:minmax(0,1fr);gap:15px;padding:14px 12px}
+      #rek-methodology .rk-node-list .rk-point:nth-child(n) {grid-area:auto;grid-template-columns:46px minmax(0,1fr) auto;gap:2px 9px;align-items:center;justify-items:start;min-height:56px;text-align:left}
+      #rek-methodology .rk-point .rk-ball {width:40px;height:40px;grid-row:1/3;grid-column:1;margin:0;justify-self:center;font-size:16px}
+      #rek-methodology .rk-point strong {grid-column:2;grid-row:1;align-self:end}
+      #rek-methodology .rk-point small {grid-row:2;grid-column:2/-1;max-width:none;align-self:start;text-wrap:pretty}
+      #rek-methodology .rk-point time {grid-column:3;grid-row:1;align-self:end;font-size:11px}
+      #rek-methodology .rk-graph-meta {order:3;flex-basis:100%;font-size:11.5px}
+      #rek-methodology .rk-detail {grid-row:auto;padding:12px;font-size:13px}
+    }
+    @container rkgraph (max-width:358px) {
+      #rek-methodology .rk-node-list .rk-point:nth-child(n) {grid-template-columns:40px 1fr;column-gap:9px}
+      #rek-methodology .rk-point time {grid-area:1/2}
+      #rek-methodology .rk-point strong {grid-area:2/2}
+      #rek-methodology .rk-point small {grid-area:3/2}
+      #rek-methodology .rk-point .rk-ball {grid-row:1/4}
+      #rek-methodology .rk-detail-heading time {margin-left:0}
+      #rek-methodology .rk-graph-tools h2 {font-size:14px}
+    }
+    @media (pointer:coarse) {#rek-methodology .rk-graph-tools .rk-btn {min-height:44px}}
+    #rek-methodology .rk-source {font-size:12px;color:var(--faint);margin-top:auto;display:flex;align-items:center;gap:6px}
+    #rek-methodology .rk-source svg {width:14px;height:14px}
+    #rek-methodology .rk-overview {padding:var(--pad);display:grid;gap:14px}
+    #rek-methodology .rk-overview p {max-width:66ch;color:var(--faint)}
+    #rek-methodology .rk-overview .rk-btn {justify-self:start}
+    #rek-methodology .rk-table-head {display:flex;justify-content:space-between;gap:9px;align-items:center;padding:16px var(--pad);flex-wrap:wrap}
+    #rek-methodology .rk-table-head h2 {font-size:17px}
+    #rek-methodology .rk-table-head span {font-size:12px;color:var(--faint)}
+    #rek-methodology .rk-line {display:grid;grid-template-columns:1.56fr .95fr 1fr .76fr .82fr 15px;align-items:center;column-gap:12px;padding:12px var(--pad);width:100%;font-size:13px;line-height:1.4;border-top:1px solid var(--rule)}
+    #rek-methodology .rk-col {font-size:11.5px;background:var(--wash);color:var(--faint);padding-block:8px}
+    #rek-methodology .rk-line>span {min-width:0;overflow-wrap:anywhere}
+    #rek-methodology .rk-line>span:nth-child(4),#rek-methodology .rk-line>span:nth-child(5) {text-align:right}
+    #rek-methodology .rk-line .rk-name {font-weight:580}
+    #rek-methodology .rk-line small {color:var(--faint);display:block;font-size:11.5px;font-weight:400}
+    #rek-methodology .rk-line .rk-duration {font:12px var(--mono)}
+    #rek-methodology button.rk-line:hover {background:var(--wash)}
+    #rek-methodology button.rk-line[aria-current=true] {background:var(--soft-orange)}
+    #rek-methodology .rk-line [data-example] {color:var(--orange)}
+    #rek-methodology .rk-line .rk-ic {display:flex;align-items:center;gap:5px;font-size:12px}
+    #rek-methodology .rk-ic.rk-solved {color:var(--positive)}
+    #rek-methodology .rk-pagebar {display:flex;justify-content:space-between;align-items:center;gap:8px 17px;flex-wrap:wrap;font-size:12px;color:var(--faint);padding:12px var(--pad);border-top:1px solid var(--rule)}
+    #rek-methodology .rk-pages {display:flex;align-items:center;gap:10px}
+    #rek-methodology .rk-pages button {padding:7px;color:var(--ink)}
+    #rek-methodology .rk-footer {font-size:11.5px;color:var(--faint);margin-top:11px;display:flex;align-items:center;justify-content:space-between;gap:4px 14px;flex-wrap:wrap}
+    @container reklab (max-width:805px) {
+      #rek-methodology .rk-score {gap:18px}
+      #rek-methodology .rk-key {gap:5px 9px}
+      #rek-methodology .rk-total {gap:7px}
+      #rek-methodology .rk-total strong {font-size:30px}
+      #rek-methodology .rk-line {grid-template-columns:1.45fr .85fr 1fr .85fr .85fr 14px;column-gap:9px}
+    }
+    @container reklab (max-width:675px) {
+      #rek-methodology .rk-date,#rek-methodology .rk-mission {display:none}
+      #rek-methodology .rk-score {grid-template-columns:1fr auto;gap:13px;padding:14px 0}
+      #rek-methodology .rk-total span br {display:none}
+      #rek-methodology .rk-total {gap:10px}
+      #rek-methodology .rk-breakdown {grid-area:2/1/3/-1}
+      #rek-methodology .rk-head {gap:10px;flex-wrap:wrap;padding-block:13px}
+      #rek-methodology .rk-heading h1 {font-size:20px}
+      #rek-methodology .rk-emblem {display:none}
+      #rek-methodology .rk-clock strong {font-size:19px}
+      #rek-methodology .rk-clock small {font-size:11.5px}
+      #rek-methodology .rk-line {grid-template-columns:1.5fr 1fr 1fr 13px;gap:4px 8px}
+      #rek-methodology .rk-line>span:nth-child(2),#rek-methodology .rk-line>span:nth-child(3) {display:none}
+      #rek-methodology .rk-line {font-size:12px}
+      #rek-methodology .rk-line small {font-size:11.5px}
+      #rek-methodology .rk-header-type {display:inline}
+    }
+    @container reklab (min-width:676px) {#rek-methodology .rk-header-type {display:none}}
+    @container reklab (max-width:445px) {
+      #rek-methodology .rk-top {font-size:12px;gap:7px}
+      #rek-methodology .rk-total strong {font-size:27px}
+      #rek-methodology .rk-total strong small {font-size:18px}
+      #rek-methodology .rk-total span {font-size:12px}
+      #rek-methodology .rk-key {font-size:11.5px}
+      #rek-methodology .rk-head {align-items:baseline}
+      #rek-methodology .rk-clock {display:flex;align-items:center;gap:8px;flex-direction:row-reverse;margin-left:0}
+      #rek-methodology .rk-clock strong {font-size:16px}
+      #rek-methodology .rk-line {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 14px;gap:4px 7px}
+      #rek-methodology .rk-line>span:nth-child(5) {display:none}
+      #rek-methodology .rk-col {font-size:11.5px}
+      #rek-methodology .rk-meta {font-size:12px;gap:3px 5px}
+      #rek-methodology .rk-meta span+span:before {margin-right:5px}
+      #rek-methodology .rk-source {font-size:11.5px}
+    }
+    @media (pointer:coarse) {#rek-methodology .rk-btn {min-height:44px}#rek-methodology .rk-pages button {min-width:44px}}
+    @media (prefers-reduced-motion:reduce) {#rek-methodology * {transition:none!important}}
+    #rek-methodology[data-theme=dark] {color-scheme:dark}
+    #rek-methodology[data-theme=light] {color-scheme:light}
+    #rek-methodology[data-theme=dark] #rkl-moon,#rek-methodology[data-theme=light] #rkl-sun {display:none}
+    #rek-methodology .app-header {display:flex;align-items:center;gap:12px;padding:16px 28px;line-height:1.5}
+    #rek-methodology .brand-logo {width:34px;height:34px;flex:none;fill:var(--orange)}
+    #rek-methodology .brand-name {font-size:24px;font-weight:750;letter-spacing:-.7px}
+    #rek-methodology .app-header h1 {padding-left:16px;margin-left:4px;border-left:1px solid var(--edge);font-size:19px;font-weight:600;letter-spacing:-.3px;line-height:30px;white-space:nowrap}
+    #rek-methodology .header-target {display:flex;align-items:center;gap:8px;min-width:0;margin-left:10px;color:var(--faint);font:13px var(--mono)}
+    #rek-methodology .app-header .rk-icon {width:18px;height:18px;stroke-width:1.7}
+    #rek-methodology .header-tools {display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
+    #rek-methodology .run-status {display:flex;align-items:center;gap:8px;margin-right:8px;color:var(--faint);font:13px var(--mono)}
+    #rek-methodology .run-status:before {content:"";width:9px;height:9px;border:2px solid var(--faint);border-radius:50%}
+    #rek-methodology .icon-button {display:inline-flex;align-items:center;justify-content:center;width:38px;min-height:38px;padding:0;border:1px solid var(--rule);border-radius:8px;background:var(--panel)}
+    #rek-methodology .icon-button:hover:not(:disabled) {background:var(--wash)}
+    #rek-methodology .rk-new {display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:6px 13px;border:1px solid var(--orange);border-radius:8px;background:var(--orange);color:var(--against);font-weight:600;white-space:nowrap}
+    #rek-methodology .tabs {display:flex;align-items:center;gap:0 24px;flex-wrap:wrap;padding:0 28px;background:var(--paper);border-bottom:1px solid var(--rule);line-height:1.5}
+    #rek-methodology .tabs>span {flex:none;padding:10px 0;border-bottom:2px solid transparent;color:var(--faint);white-space:nowrap}
+    #rek-methodology .tabs>span[aria-current] {border-color:var(--orange);color:var(--ink);font-weight:600}
+    #rek-methodology .nav-count {margin-left:4px;padding:1px 7px;border-radius:9px;background:var(--wash);color:var(--faint);font:12px var(--mono)}
+    #rek-methodology .rk-main {padding:0 28px 20px}
+    #rek-methodology .rk-score {grid-template-columns:auto auto minmax(0,1fr) auto;gap:clamp(15px,3cqi,44px);padding:20px 0 22px}
+    #rek-methodology .rk-nameplate {padding-right:clamp(15px,3cqi,44px);border-right:1px solid var(--rule)}
+    #rek-methodology .rk-nameplate h2 {font-weight:600;font-size:18px;letter-spacing:-.35px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+    #rek-methodology .rk-nameplate svg {color:var(--orange);width:21px;height:21px}
+    #rek-methodology .rk-nameplate time {display:block;margin-top:3px;font:12px var(--mono);color:var(--faint)}
+    #rek-methodology .rk-box {border-radius:12px;min-width:0}
+    #rek-methodology .rk-panes {display:grid;align-items:start;gap:20px;grid-template-columns:minmax(0,1fr)}
+    #rek-methodology .rk-short-label {display:none}
+    #rek-methodology .rk-panes:not(.rk-all) #rkl-index {display:none}
+    #rek-methodology .rk-footer {font:12px/1.45 var(--mono);margin-top:16px}
+    #rek-methodology .rk-btn {font-size:14px;border-radius:8px;min-height:36px}
+    #rek-methodology .rk-btn.rk-mainbtn {font-weight:600}
+    #rek-methodology .rk-tag {font-family:var(--mono);font-weight:500}
+    #rek-methodology .rk-pages .rk-btn {min-width:36px}
+    @container reklab (min-width:920px) {
+      #rek-methodology .rk-panes:not(.rk-all) {grid-template-columns:clamp(235px,25cqi,325px) minmax(0,1fr)}
+      #rek-methodology .rk-panes:not(.rk-all) #rkl-index {display:flex;flex-direction:column;align-self:stretch}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-short-label {display:block;font:12px var(--mono)}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-table-head {min-height:60px;padding:10px 15px;border-bottom:1px solid var(--rule)}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-table-head h2 {font-size:16px;font-weight:600}
+      #rek-methodology .rk-panes:not(.rk-all) :is(.rk-all-label,.rk-col,.rk-pagebar>span,.rk-line>span:nth-child(2),.rk-line>span:nth-child(3),.rk-line>span:nth-child(5),.rk-line>.rk-icon) {display:none}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-line {grid-template-columns:minmax(0,1fr) auto;min-height:56px;gap:5px;padding:10px 15px;border:0;border-bottom:1px solid var(--rule);position:relative}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-line[aria-current=true] {box-shadow:inset 3px 0 var(--orange);color:var(--orange)}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-line .rk-duration {font-size:12px}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-header-type {display:none}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-line small {display:block;margin-top:3px;font:11.5px var(--mono);color:var(--faint)}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-line [data-example] {color:var(--orange)}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-pagebar {justify-content:center;padding:11px 13px;margin-top:auto;border-top:0}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-pages {display:flex;justify-content:space-between;width:100%;font:12px var(--mono)}
+      #rek-methodology .rk-panes:not(.rk-all) #rkl-single {align-self:stretch}
+      #rek-methodology .rk-panes:not(.rk-all) .rk-overview {padding-block:30px}
+    }
+    @container reklab (min-width:920px) and (max-width:1160px) {
+      #rek-methodology .rk-panes {gap:16px}
+      #rek-methodology .rk-heading h1 {font-size:21px}
+    }
+    @container reklab (min-width:1161px) {
+      #rek-methodology .rk-panes:not(.rk-all) .rk-line {min-height:61px;font-size:14px}
+    }
+    @container reklab (max-width:1075px) {
+      #rek-methodology .tabs {column-gap:clamp(12px,1.75cqi,19px);font-size:13.5px}
+    }
+    @container reklab (max-width:919px) {
+      #rek-methodology .tabs {font-size:13px;column-gap:14px}
+      #rek-methodology .rk-main {padding-inline:16px}
+      #rek-methodology .app-header,#rek-methodology .tabs {padding-inline:16px}
+      #rek-methodology .rk-score {column-gap:14px}
+      #rek-methodology .rk-nameplate {padding-right:14px}
+      #rek-methodology .rk-key {font-size:11.5px;gap:5px 8px}
+    }
+    @container reklab (max-width:860px) {
+      #rek-methodology .app-header {flex-wrap:wrap}
+      #rek-methodology .header-target {order:5;flex-basis:100%;margin:0}
+      #rek-methodology .tabs {column-gap:clamp(8px,1.65cqi,14px);font-size:12.5px}
+      #rek-methodology .tabs>span {padding-block:8px}
+      #rek-methodology .rk-nameplate h2 {font-size:16px}
+      #rek-methodology .rk-nameplate time {font-size:11px}
+      #rek-methodology .rk-total strong {font-size:27px}
+      #rek-methodology .rk-total strong small {font-size:17px}
+      #rek-methodology .rk-total span {font-size:12px}
+    }
+    @container reklab (max-width:755px) {
+      #rek-methodology .rk-score {grid-template-columns:auto minmax(0,1fr) auto;gap:12px;padding-block:14px}
+      #rek-methodology .rk-total {justify-self:center}
+      #rek-methodology .rk-breakdown {grid-column:1/-1;grid-row:2}
+      #rek-methodology .rk-nameplate {border-right:0;padding:0}
+      #rek-methodology .tabs>span:nth-last-child(-n+3) {display:none}
+      #rek-methodology .tabs:after {content:"…";font-weight:600;color:var(--faint)}
+      #rek-methodology .tabs {justify-content:space-between;column-gap:8px}
+    }
+    @container reklab (max-width:660px) {
+      #rek-methodology .app-header h1,#rek-methodology .run-status {display:none}
+      #rek-methodology .header-target {display:none}
+      #rek-methodology .tabs>span:nth-child(3),#rek-methodology .tabs>span:nth-child(8) {display:none}
+      #rek-methodology .rk-footer {font-size:11.5px}
+    }
+    @container reklab (max-width:515px) {
+      #rek-methodology .rk-new span,#rek-methodology .tabs>span:nth-child(1),#rek-methodology .tabs>span:nth-child(4) {display:none}
+      #rek-methodology .rk-new {padding:8px}
+      #rek-methodology .rk-score {grid-template-columns:1fr auto;gap:12px}
+      #rek-methodology .rk-nameplate {grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}
+      #rek-methodology .rk-total {grid-column:1;grid-row:2;justify-self:start}
+      #rek-methodology .rk-breakdown {grid-row:3}
+      #rek-methodology .rk-total span br {display:none}
+      #rek-methodology #rkl-switch {grid-row:2;grid-column:2}
+      #rek-methodology .rk-main {padding-inline:12px}
+    }
+    @container reklab (max-width:370px) {
+      #rek-methodology .app-header {padding-inline:10px;gap:7px}
+      #rek-methodology .tabs {padding-inline:10px;gap:5px}
+      #rek-methodology .header-tools {gap:5px}
+      #rek-methodology .brand-logo {width:30px}
+      #rek-methodology .brand-name {font-size:21px}
+      #rek-methodology .tabs>span:nth-child(2) {display:none}
+    }
+
+    #rek-methodology .rk-fields {display:grid;gap:12px;margin:0}
+    #rek-methodology .rk-fields dt {font-weight:600;font-size:12px;color:var(--faint);margin-bottom:4px}
+    #rek-methodology .rk-fields dd {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.55;max-height:none;overflow:visible}
+    #rek-methodology .rk-attempt, #rek-methodology .rk-search {display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--faint);font-size:12px;margin-bottom:12px}
+    #rek-methodology .rk-search {padding:12px var(--pad);margin:0}
+    #rek-methodology input, #rek-methodology select {color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:7px;max-width:100%;min-width:0;font:inherit}
+    #rek-methodology .rk-journey-tools {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 0;font-size:12px;color:var(--faint)}
+    #rek-methodology .rk-journey-tools button {padding:6px 9px;font-size:12px}
+    #rek-methodology .rk-list-scope {display:grid;gap:6px;padding:0 var(--pad) 12px;color:var(--faint);font-size:12px}
+    #rek-methodology .rk-list-scope select {width:100%}
+    @container reklab (min-width:920px) {
+      #rek-methodology .rk-panes:not(.rk-all) #rkl-index {position:sticky;top:65px;align-self:start;max-height:calc(100vh - 85px);overflow:auto}
+    }
+    #rek-methodology #rkl-warning {color:var(--faint);font-size:12px;margin:8px 0;white-space:pre-wrap}
+    #rek-methodology .rk-source-button {color:var(--orange);text-decoration:underline;text-align:left;overflow-wrap:anywhere;font:inherit}
+    #rek-methodology #rkl-evidence {border-top:1px solid var(--rule);padding-top:10px;font-size:12px}
+    #rek-methodology #rkl-evidence summary {cursor:pointer;font-weight:600}
+    #rek-methodology #rkl-evidence-path {margin:8px 0;overflow-wrap:anywhere;color:var(--faint)}
+    #rek-methodology #rkl-evidence-content {white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;background:var(--panel);padding:12px;border-radius:6px;font:11px/1.5 var(--mono)}
+    #rek-methodology .rk-actions {display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+    @container reklab (max-width:515px) {
+      #rek-methodology .rk-actions {grid-column:1/-1;grid-row:4;justify-content:flex-start}
+    }
+    #rek-methodology .rk-name small {overflow-wrap:anywhere}
+    #rek-methodology .rk-main {padding:0}
+#rek-methodology #rkl-status-message {margin:0 0 16px;padding:12px;border:1px solid var(--rule);border-radius:7px;color:var(--faint);font-size:13px;white-space:pre-wrap}
+
+#rek-methodology .rk-path-controls {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#rek-methodology .rk-path-controls [role="group"] {padding-right:8px;border-right:1px solid var(--rule)}
+#rek-methodology .rk-path-controls [aria-pressed="true"] {background:var(--wash);color:var(--orange);border-color:var(--orange)}
+#rek-methodology #rkl-path-status {font-size:12px;color:var(--faint);line-height:1.6;margin:0 0 12px}
+#rek-methodology .rk-related-row {display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:5px}
+#rek-methodology .rk-related-row .rk-btn {padding:3px 7px;font-size:11px}
+#rek-methodology #rkl-task-context {font-size:12px;border-top:1px solid var(--rule);padding-top:10px}
+#rek-methodology #rkl-task-context summary {cursor:pointer;font-weight:600}
+#rek-methodology #rkl-task-status {color:var(--faint);margin:8px 0}
+#rek-methodology #rkl-task-result {white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:13px;line-height:1.55}
+
+#rek-methodology .rk-search {align-items:start}
+#rek-methodology .rk-search label {flex-basis:100%}
+#rek-methodology .rk-search input {width:100%}
+#rek-methodology #rkl-search-status {flex-basis:100%;line-height:1.4}
+#rek-methodology .rk-search .rk-btn {font-size:12px;padding:5px 8px}
+
+#rek-methodology .rk-cells i.rk-completed, #rek-methodology .rk-key i.rk-completed {background:var(--other)}
+#rek-methodology .rk-key i.rk-pending {background:var(--edge)}
+#rek-methodology .rk-sidebar-difficulty {display:none}
+#rek-methodology .rk-ip-redacted {
+  display:inline-block;width:8ch;max-width:100%;height:.85em;vertical-align:baseline;
+  background:#171717;color:transparent;border-radius:2px;overflow:hidden;
+  white-space:nowrap;line-height:1;box-shadow:0 0 0 1px #7775;
+}
+@container reklab (min-width:920px) {
+  #rek-methodology .rk-panes:not(.rk-all) .rk-sidebar-difficulty {display:block}
+}

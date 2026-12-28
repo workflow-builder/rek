@@ -26,6 +26,7 @@ from urllib.parse import urlencode, urlsplit
 
 from flask import Flask, Response, g, jsonify, request, send_file
 
+from .methodology import MethodologyStore
 from .browser import BrowserSession
 from .config import CONFIG_DIR
 from .control import DurableQueue
@@ -41,7 +42,8 @@ app = Flask(__name__, static_folder=None)
 _ASSETS = {
     "app.js": "application/javascript", "flow.js": "application/javascript",
     "resources.js": "application/javascript", "agents_graph.js": "application/javascript",
-    "style.css": "text/css",
+    "style.css": "text/css", "methodology.js": "application/javascript",
+    "methodology.css": "text/css",
 }
 
 
@@ -1069,6 +1071,36 @@ def skills():
         {"name": skill.name, "description": skill.description, "phase": skill.phase}
         for skill in load_skills()
     ])
+
+
+@app.get("/api/methodology")
+def methodology_catalog():
+    response = jsonify(MethodologyStore().catalog())
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/methodology/<key>")
+def methodology_detail(key):
+    try:
+        data = MethodologyStore().detail(key, request.args.get("attempt") or None)
+    except KeyError as error:
+        return jsonify({"error": str(error.args[0])}), 404
+    data.pop("evidence", None)
+    response = jsonify(data)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/methodology/<key>/evidence/<evidence_id>")
+def methodology_evidence(key, evidence_id):
+    try:
+        data = MethodologyStore().evidence(key, request.args.get("attempt") or None, evidence_id)
+    except KeyError as error:
+        return jsonify({"error": str(error.args[0])}), 404
+    response = jsonify(data)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/")

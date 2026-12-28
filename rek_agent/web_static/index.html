@@ -6,6 +6,7 @@
   <title>REK · Mission Control</title>
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('rek-theme')==='dark'?'dark':'light';}catch{document.documentElement.dataset.theme='light';}</script>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/methodology.css">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -59,6 +60,7 @@
   <button class="tab" data-view="resources" onclick="showView('resources')">Resource graph</button>
   <button class="tab" data-view="findings" onclick="showView('findings')">Findings <b id="findingCount" class="nav-count">0</b></button>
   <button class="tab" data-view="overview" onclick="showView('overview')">Agents</button>
+  <button class="tab" data-view="methodology" onclick="showView('methodology')">Methodology</button>
   <button class="tab" data-view="interactions" onclick="showView('interactions')">Timeline</button>
   <button class="tab" data-view="traffic" onclick="showView('traffic')">Traffic</button>
   <button class="tab" data-view="coverage" onclick="showView('coverage')">Coverage</button>
@@ -297,12 +299,96 @@
   <section id="view-report" class="view">
     <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-doc"/></svg>Research report</h2><div class="head-actions"><button onclick="loadReport('json')">JSON</button><button onclick="loadReport('markdown')">Markdown</button><a id="downloadReport" href="#" download="report.md">Download Markdown</a></div></div><pre id="report" class="report muted">Run report is not ready.</pre></section>
   </section>
+  <section id="view-methodology" class="view"><div id="methodologyContent" aria-live="polite">
+<div id="rek-methodology" aria-label="REK Mission Control, Methodology, HTB labs">
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="rkl-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="rkl-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+      <symbol id="rkl-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m7.5 12 3 3 6-6"/></symbol>
+      <symbol id="rkl-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></symbol>
+      <symbol id="rkl-maximize" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+      <symbol id="rkl-minimize" viewBox="0 0 24 24"><path d="M4 9h5V4M15 4v5h5M20 15h-5v5M9 20v-5H4"/></symbol>
+      <symbol id="rkl-doc" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4"/></symbol>
+      <symbol id="rkl-cube" viewBox="0 0 32 32"><path d="m16 2 12 7v14l-12 7-12-7V9zM4 9l12 7 12-7M16 16v14M10 5.5l12 7"/><path d="m16 16 12-7v14l-12 7z" fill="currentColor" fill-opacity=".16" stroke="none"/></symbol>
+    </defs>
+  </svg>
+
+
+  <div class="rk-main">
+    <div class="rk-score">
+      <div class="rk-nameplate"><h2><svg class="rk-icon" aria-hidden="true"><use href="#rkl-cube"/></svg>HTB labs</h2><span>Local records</span></div>
+      <div class="rk-total"><strong>…</strong><span>Loading records</span></div>
+      <div class="rk-breakdown">
+        <div class="rk-cells" aria-hidden="true"></div>
+        <div class="rk-key"><span>Saved challenge history</span></div>
+      </div>
+      <div class="rk-actions"><button type="button" class="rk-btn cursor-interaction" id="rkl-refresh">Refresh records</button><button type="button" class="rk-btn cursor-interaction" id="rkl-switch" aria-controls="rkl-index" aria-expanded="false">All labs</button></div>
+    </div>
+    <p id="rkl-status-message" role="status" hidden></p>
+    <div class="rk-panes">
+    <section class="rk-box" id="rkl-index" aria-label="HTB lab directory">
+      <div class="rk-table-head"><h2>Lab results</h2><span class="rk-all-label" id="rkl-catalog-info"></span><span class="rk-short-label">Histories</span></div>
+      <div class="rk-search"><label for="rkl-search">Find challenge</label><input id="rkl-search" type="search" placeholder="Name, ID or category"><button type="button" class="rk-btn" id="rkl-clear-search" hidden>Clear search</button><span id="rkl-search-status" role="status" hidden></span></div>
+      <label class="rk-list-scope">Lab list <select id="rkl-list-scope"><option value="recorded">Worked labs</option><option value="all">All catalog entries</option></select></label><div class="rk-line rk-col" aria-hidden="true"><span>Lab / ID</span><span>Category</span><span>Records</span><span>Histories</span><span>Catalog status</span><span></span></div>
+      <div id="rkl-rows"></div>
+      <div class="rk-pagebar">
+        <span>Missing details: Not recorded</span>
+        <div class="rk-pages"><button type="button" class="rk-btn cursor-interaction" id="rkl-back" aria-label="Previous labs"><svg class="rk-icon" aria-hidden="true"><use href="#rkl-prev"/></svg></button><span id="rkl-range" aria-live="polite"></span><button type="button" class="rk-btn cursor-interaction" id="rkl-ahead" aria-label="Next labs"><svg class="rk-icon" aria-hidden="true"><use href="#rkl-next"/></svg></button></div>
+      </div>
+    </section>
+    <section class="rk-box" id="rkl-single" aria-label="Lab details">
+      <div id="rkl-summary-head" class="rk-head" aria-live="polite">
+        <div class="rk-emblem" aria-hidden="true"><svg class="rk-icon"><use href="#rkl-cube"/></svg></div>
+        <div><div class="rk-heading"><h1 id="rkl-title">Select a challenge</h1><span class="rk-tag" id="rkl-status"></span></div><div class="rk-meta" id="rkl-meta"></div></div>
+        <div class="rk-clock"><strong id="rkl-time">Not recorded</strong><small id="rkl-time-label">Run time</small></div>
+      </div>
+      <section id="rkl-graph" class="rk-graph" aria-label="Recorded challenge steps">
+        <div class="rk-graph-tools">
+          <h2><svg class="rk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10M5 10v4m14-4v4M7 17h10"/><circle cx="5" cy="7" r="3"/><circle cx="19" cy="7" r="3"/><circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/></svg>Solve graph</h2>
+          <span class="rk-graph-meta" id="rkl-step-count"></span>
+          <button type="button" class="rk-btn cursor-interaction" id="rkl-expand" aria-controls="rkl-map" aria-expanded="false">Expand</button>
+        </div>
+        <label class="rk-attempt">Recorded attempt <select id="rkl-attempt" aria-label="Recorded attempt"></select></label>
+        <p id="rkl-warning" role="status"></p>
+        <div class="rk-journey-tools"><span id="rkl-step-range" aria-live="polite"></span><div class="rk-path-controls"><span role="group" aria-label="Step view"><button type="button" class="rk-btn" id="rkl-path-all" aria-pressed="true">All steps</button> <button type="button" class="rk-btn" id="rkl-path-solved" aria-pressed="false">Solved path</button></span><button type="button" class="rk-btn" id="rkl-step-first">First step</button> <button type="button" class="rk-btn" id="rkl-step-last">Last step</button></div></div>
+        <p id="rkl-path-status" role="status" hidden></p>
+        <div class="rk-map" id="rkl-map">
+          <svg class="rk-wires" id="rkl-wires" aria-hidden="true"></svg>
+          <div role="group" class="rk-node-list" id="rkl-nodes" aria-label="Recorded events, in time order"></div>
+        </div>
+        <div id="rkl-detail-host" hidden>
+        <div class="rk-detail" id="rkl-detail" role="region" aria-label="Recorded step details" aria-live="polite" aria-atomic="true">
+          <div class="rk-detail-heading"><span class="rk-detail-number" id="rkl-number"></span><h3 id="rkl-event"></h3><time id="rkl-stamp"></time><button type="button" class="rk-btn" id="rkl-detail-close">Close details</button></div>
+          <dl class="rk-fields">
+            <div><dt>What happened</dt><dd id="rkl-action"></dd></div>
+            <div><dt>What it found</dt><dd id="rkl-captured"></dd></div>
+            <div><dt>What followed</dt><dd id="rkl-next-step"></dd></div>
+          </dl>
+        </div>
+        </div>
+      </section>
+      <section class="rk-overview" id="rkl-overview" hidden>
+        <h2 id="rkl-other-heading"></h2>
+        <p id="rkl-other-time"></p>
+        <div class="rk-source"><svg class="rk-icon" aria-hidden="true"><use href="#rkl-doc"/></svg><span id="rkl-other-source"></span></div>
+        <button type="button" class="rk-btn cursor-interaction" id="rkl-example">View Select a challenge graph <svg class="rk-icon" aria-hidden="true"><use href="#rkl-next"/></svg></button>
+      </section>
+    </section>
+    </div>
+    <div class="rk-footer"><span id="rkl-note">Only saved records are shown.</span><span>Recorded evidence · Read only</span></div>
+  </div>
+</div>
+
+</div></section>
 </main>
 <footer><span>Evidence stays local. REK never submits reports automatically.</span><span id="flowHint"></span></footer>
 <div id="chartTip" class="chart-tip" hidden></div>
 <script src="/static/flow.js"></script>
 <script src="/static/resources.js"></script>
 <script src="/static/agents_graph.js"></script>
+<script src="/static/methodology.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
