@@ -19,6 +19,7 @@ import webbrowser
 from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass, field
+from html import escape
 from pathlib import Path
 from typing import Dict, Optional
 from urllib.parse import urlencode, urlsplit
@@ -93,6 +94,12 @@ _DEFAULTS = {
 }
 
 
+def _page_cookie_name() -> str:
+    # Cookies are shared across ports. Use a separate name for each console port.
+    port = urlsplit(request.host_url).port or (443 if request.is_secure else 80)
+    return f"rek_console_page_{port}"
+
+
 def _authorized_request(require_token: bool = True):
     try:
         peer = ipaddress.ip_address(request.remote_addr or "").is_loopback
@@ -107,6 +114,10 @@ def _authorized_request(require_token: bool = True):
     expected = _DEFAULTS["token"]
     if require_token and expected:
         supplied = request.headers.get("X-REK-Token", "") or request.args.get("token", "")
+        # The page cookie only reloads the authenticated document. API calls,
+        # including mutations, retain the explicit token requirement.
+        if not supplied and request.path == "/" and request.method in {"GET", "HEAD"}:
+            supplied = request.cookies.get(_page_cookie_name(), "")
         if not hmac.compare_digest(str(supplied), str(expected)):
             return False
     return True
@@ -1062,7 +1073,19 @@ def skills():
 
 @app.get("/")
 def index():
-    return (Path(__file__).parent / "web_static" / "index.html").read_text(encoding="utf-8")
+    page = (Path(__file__).parent / "web_static" / "index.html").read_text(encoding="utf-8")
+    token = str(_DEFAULTS["token"])
+    # Bootstrap from the authenticated response, including in a new browser tab.
+    page = page.replace("<head>", '<head><meta name="rek-console-token" content="' + escape(token, quote=True) + '">', 1)
+    response = Response(page, mimetype="text/html")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if token:
+        response.set_cookie(
+            _page_cookie_name(), token, httponly=True, samesite="Strict",
+            secure=request.is_secure, path="/",
+        )
+    return response
 
 
 @app.get("/static/<path:name>")

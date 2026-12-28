@@ -377,23 +377,45 @@ pre, .log { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: an
 .agent-pane.active { display: block; }
 .agent-pane .split { margin-bottom: 20px; }
 
-/* Agent network diagram */
+/* Circular agent map */
 .arch-intro { margin: 2px 0 14px; max-width: 78ch; }
-.agent-net { position: relative; border: 1px solid var(--line); border-radius: 12px; background:
-  radial-gradient(circle, var(--line) 1px, transparent 1.4px) 0 0 / 20px 20px, var(--surface); }
-.agent-net-svg { display: block; width: 100%; height: auto; min-height: 420px; max-height: 74vh; }
+.agent-net { position: relative; border: 1px solid var(--line); border-radius: 14px; background: radial-gradient(ellipse at center, color-mix(in srgb, var(--accent) 3%, var(--surface)), var(--surface) 70%); }
+.agent-net-svg { display: block; width: 100%; }
 .agent-net-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; }
-.net-edge { stroke-linecap: round; }
-.net-edge.grey { stroke: var(--line-strong); stroke-width: .7; opacity: .14; fill: none; }
-.net-edge.green { stroke: var(--clear); stroke-width: .8; opacity: .3; }
-.net-node { stroke: var(--surface); stroke-width: 1.5; opacity: .9; cursor: pointer; transition: opacity .12s; }
-.net-node:hover { opacity: 1; stroke-width: 2.5; }
-.net-node.finding { stroke: var(--finding); stroke-width: 2.5; }
-.net-node.failed { opacity: .5; }
-.net-node.running { stroke: var(--active); stroke-width: 2.5; }
-.net-anchor { opacity: .92; }
-.net-anchor-text { fill: var(--on-accent); font: 600 12px var(--mono); text-anchor: middle; dominant-baseline: middle; }
-.net-label { fill: var(--text); font: 11px var(--mono); text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.net-guides, .net-links, .net-centre { pointer-events: none; }
+.net-orbit { fill: none; stroke: var(--line); stroke-width: .7; vector-effect: non-scaling-stroke; }
+.net-sector { fill: none; stroke-width: 1.5; opacity: .35; vector-effect: non-scaling-stroke; }
+.net-edge { fill: none; stroke-linecap: round; stroke-width: .7; }
+.net-edge.grey { stroke: var(--muted); }
+.net-edge.ownership { stroke-width: .8; }
+.net-node { stroke: var(--surface); stroke-width: .7; cursor: grab; transition: opacity .16s; }
+.net-node:hover { stroke: var(--text); stroke-width: 1.5; }
+.net-node.finding { stroke: var(--finding); stroke-width: 1.8; }
+.net-node.running { stroke: var(--active); stroke-width: 1.8; }
+.net-role, .net-role-caption { cursor: pointer; transition: opacity .18s; }
+.net-role-hit { fill: transparent; }
+.net-role-halo { fill: var(--surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.net-role-core { pointer-events: none; }
+.net-caption-line { fill: none; stroke: var(--line-strong); stroke-width: .7; opacity: .5; vector-effect: non-scaling-stroke; }
+.net-role-name { fill: var(--text); font: 500 22px var(--mono); }
+.net-role-count { fill: var(--muted); font: 18px var(--mono); }
+.net-role:hover .net-role-halo, .net-role:focus-visible .net-role-halo { stroke-width: 3; }
+.net-role:focus { outline: none; }
+.agent-net-svg.compact-map .net-role-caption { display: none; }
+.net-role:hover .net-role-name, .net-role:focus-visible .net-role-name { fill: var(--accent); }
+.net-centre-disc { fill: var(--surface); stroke: var(--line); stroke-width: .7; vector-effect: non-scaling-stroke; }
+.net-centre text { text-anchor: middle; }
+.net-centre-title { fill: var(--muted); font: 18px var(--mono); letter-spacing: 2px; }
+.net-centre-total { fill: var(--text); font-family: system-ui, sans-serif; font-size: 76px; font-weight: 400; letter-spacing: -3px; }
+.net-centre-subtitle { fill: var(--muted); font: 18px var(--mono); }
+.net-label { fill: var(--text); font: 12px var(--mono); text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; transition: opacity .16s; }
+.agent-net-svg.is-navigating .net-label:not(.selected-label) { opacity: 0 !important; }
+.graph-map-heading { position: absolute; z-index: 1; top: 18px; left: 20px; display: grid; gap: 5px; pointer-events: none; }
+.graph-map-heading span { color: var(--muted); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 1.5px; }
+.graph-map-heading strong { color: var(--text); font: 12px var(--mono); }
+.graph-zoom-controls { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--surface); }
+.graph-zoom-controls button { border: 0; border-radius: 0; min-width: 36px; background: transparent; }
+.graph-zoom-controls button:hover { background: var(--soft); }
 .agent-net-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 14px; font: 12px var(--mono); color: var(--muted); }
 .net-scope { display: inline-flex; align-items: center; gap: 7px; font: 12px var(--mono); color: var(--muted); }
 .net-scope select { min-height: 32px; max-width: 280px; }
@@ -423,3 +445,75 @@ button.net-key.on { border-color: var(--accent); color: var(--text); background:
 .custom-goals-details .role.goal { padding: 5px 8px; }
 .custom-goals-details .goal-text { -webkit-line-clamp: 1; font-size: 12px; }
 .custom-goals-details .goal-note { margin: 2px 2px 0; font-size: 11px; line-height: 1.3; }
+
+/* Programs, history and settings share one persistent workspace. */
+.program-list { display: block; margin-top: 14px; }
+.catalog-scroll { overflow-x: auto; width: 100%; }
+.catalog-table { min-width: 650px; width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.catalog-table th { color: var(--muted); font-weight: 550; white-space: nowrap; }
+.catalog-table td, .catalog-table th { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.catalog-table td:first-child { min-width: 180px; max-width: 340px; }
+.catalog-table td .meta { display: block; margin-top: 3px; }
+.catalog-table td .text-button { white-space: normal; text-align: left; overflow-wrap: anywhere; font: inherit; color: var(--accent); }
+.catalog-table td { overflow-wrap: anywhere; }
+.catalog-table tr.selected { background: var(--soft); box-shadow: inset 2px 0 var(--accent); }
+.catalog-table tbody tr:hover { background: var(--soft); }
+.session-list { margin: 0; }
+.program-settings { display: block; scroll-margin-top: 66px; }
+.program-settings .setup-panel { max-width: none; }
+.program-settings .setup-grid { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.graph-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.graph-toolbar output { min-width: 48px; text-align: center; font: 12px var(--mono); }
+.graph-toolbar .check { display: flex; align-items: center; gap: 7px; margin: 0 5px; }
+.graph-toolbar .muted { font-size: 12px; }
+.agent-net { overflow: hidden; min-height: 360px; }
+.agent-net-svg { height: clamp(480px, 68vh, 880px); min-height: 480px; max-height: none; touch-action: none; cursor: grab; user-select: none; }
+.agent-net-svg.panning, .agent-net-svg.panning .net-node { cursor: grabbing; }
+.net-node.selected { stroke: var(--text); stroke-width: 2; }
+.net-node:focus-visible { outline: none; stroke: var(--accent); stroke-width: 2; }
+.net-label { pointer-events: none; }
+.graph-selection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 12px; background: var(--soft); border-radius: 8px; overflow-wrap: anywhere; }
+.graph-selection span { flex: 1 1 280px; }
+.graph-expanded { position: fixed; inset: 0; z-index: 40; background: var(--bg); padding: 16px; overflow: auto; }
+.graph-expanded > .panel { min-height: calc(100dvh - 32px); }
+.graph-expanded .agent-net-svg { height: 65dvh; }
+body.graph-expanded-open { overflow: hidden; }
+@media(max-width:700px) {
+  .program-settings .setup-grid { grid-template-columns: 1fr; }
+  #view-programs .section-head, #agentPane-graph .section-head { flex-wrap: wrap; }
+  #view-programs .head-actions, #agentPane-graph .head-actions { flex-wrap: wrap; max-width: 100%; }
+  .net-scope { max-width: 100%; }
+  .net-scope select { max-width: min(280px, 60vw); }
+  .graph-expanded { padding: 8px; }
+}
+
+@media(min-width:701px) { .program-settings fieldset:nth-of-type(2) .setup-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+
+/* Programs uses the same section navigation as Agents. */
+.programs-layout { display: grid; grid-template-columns: 240px minmax(0,1fr); gap: 20px; align-items: start; }
+.programs-content { min-width: 0; }
+.programs-nav .nav-count { margin-left: auto; }
+.programs-nav .agents-nav-item { gap: 8px; }
+.program-pane { display: none; }
+.program-pane.active { display: block; }
+.programs-layout .setup-panel { margin-top: 0; }
+.programs-layout .section-head, #agentPane-graph .section-head { flex-wrap: wrap; }
+.programs-layout .head-actions, #agentPane-graph .head-actions { flex-wrap: wrap; }
+.net-node { cursor: grab; }
+.agent-net-svg.moving-node, .agent-net-svg.moving-node .net-node { cursor: grabbing; }
+@media(max-width:1000px) {
+  .programs-layout { grid-template-columns: 1fr; }
+  .programs-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .programs-nav .agents-nav-item { width: auto; }
+}
+
+/* Keep outlines and labels legible when inspecting a magnified task. */
+.net-node, .net-edge, .net-label { vector-effect: non-scaling-stroke; }
+.net-label { stroke-width: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .net-node, .net-role, .net-label { transition: none; }
+}
+
+@media (max-width: 700px) { .agent-net-svg { height: 390px; min-height: 390px; } }

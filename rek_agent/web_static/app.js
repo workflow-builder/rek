@@ -1,7 +1,10 @@
-const TOKEN=new URLSearchParams(location.search).get('token')||sessionStorage.getItem('rek-token')||'';
-if(TOKEN)sessionStorage.setItem('rek-token',TOKEN);
-let runId=new URLSearchParams(location.search).get('run')||sessionStorage.getItem('rek-run')||'';
-let eventSource=null,poll=null,trafficPoll=null,selectedExchange=null,currentView='home',currentBrowser=null,selectedTask=null,selectedFinding=null;
+const TOKEN=document.querySelector('meta[name="rek-console-token"]')?.content||new URLSearchParams(location.search).get('token')||readSessionToken();
+function readSessionToken(){try{return sessionStorage.getItem('rek-token')||'';}catch{return '';}}
+try{if(TOKEN)sessionStorage.setItem('rek-token',TOKEN);}catch{}
+function savedRunId(){try{return localStorage.getItem('rek-run')||sessionStorage.getItem('rek-run')||'';}catch{return '';}}
+function rememberRun(id){try{if(id)localStorage.setItem('rek-run',id);else localStorage.removeItem('rek-run');}catch{}try{if(id)sessionStorage.setItem('rek-run',id);else sessionStorage.removeItem('rek-run');}catch{}}
+let runId=new URLSearchParams(location.search).get('run')||savedRunId();
+let eventSource=null,poll=null,trafficPoll=null,selectedExchange=null,currentView='programs',currentBrowser=null,selectedTask=null,selectedFinding=null;
 let currentAgents={},currentTasks={},currentFindings={},latestState=null;
 let interactionEvents=[],interactionVisible=[],interactionRun='',interactionSeeded=false;
 let sessions=[],lastSessionsFetch=0,programs=[];
@@ -10,32 +13,36 @@ const $=id=>document.getElementById(id);
 function esc(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function line(kind,text){const item=document.createElement('div');item.className='ev '+kind;item.textContent=text;$('log').appendChild(item);$('log').scrollTop=$('log').scrollHeight;}
 async function api(path,options={}){options.headers={...(options.headers||{}),'X-REK-Token':TOKEN,'Content-Type':'application/json'};const response=await fetch(path+(path.includes('?')?'&':'?')+'token='+encodeURIComponent(TOKEN),options);const data=await response.json();if(!response.ok)throw new Error(data.error||response.statusText);return data;}
-function showView(view){if(!$('view-'+view))return;currentView=view;$('flowHint').hidden=view!=='home';$('chartTip').hidden=true;document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));$('view-'+view).classList.add('active');document.querySelectorAll('.tab').forEach(x=>{const active=x.dataset.view===view;x.classList.toggle('active',active);if(active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');});if(view==='traffic')loadExchanges();if(view==='coverage')loadDedup();if(view==='report')loadReport('json');if(view==='interactions')renderInteractions();if(view==='home'){Flow.render(latestState,true);renderCurrentSession();loadSessions();}if(view==='setup'){loadModels();loadSettings();}if(view==='programs')loadPrograms(true);if(view==='resources')Resources.load(true);}
-async function startHunt(){const target=$('target').value.trim();if(!target){$('target').focus();return;}const button=$('startResearchButton');button.disabled=true;try{const scope=$('scope').value.trim();const data=await api('/api/hunts',{method:'POST',body:JSON.stringify({target,scope,goals:$('goals').value.trim(),program:$('programSelect').value,settings:runSettings()})});runId=data.run_id;sessionStorage.setItem('rek-run',runId);ensureInteractionRun();$('log').innerHTML='';line('running','Started autonomous research on '+data.target);recordInteraction({category:'system',status:'running',title:'Research started',detail:data.target,time:Date.now()/1000});connect();showView('home');loadSessions(true);}catch(error){notify(error.message);line('failed',error.message);recordInteraction({category:'system',status:'failed',title:'Could not start research',detail:error.message,time:Date.now()/1000});}finally{button.disabled=false;}}
+function showView(view){
+  const settings=view==='setup';
+  if(settings)view='programs';
+  if(!$('view-'+view))return;
+  if(view!=='overview')AgentsGraph.collapse();
+  currentView=view;$('flowHint').hidden=view!=='home';$('chartTip').hidden=true;
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  $('view-'+view).classList.add('active');
+  document.querySelectorAll('.tab').forEach(x=>{const active=x.dataset.view===view;x.classList.toggle('active',active);if(active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');});
+  if(view==='traffic')loadExchanges();if(view==='coverage')loadDedup();if(view==='report')loadReport('json');if(view==='interactions')renderInteractions();
+  if(view==='home'){Flow.render(latestState,true);renderCurrentSession();loadSessions();}
+  if(view==='programs'){loadPrograms(true);loadSessions();loadModels();loadSettings();}
+  if(view==='overview'){populateAgentScope();AgentsGraph.render(latestState);}
+  if(view==='resources')Resources.load(true);
+  if(settings)showProgramPane('settings');
+}
+async function startHunt(){const target=$('target').value.trim();if(!target){$('target').focus();return;}const button=$('startResearchButton');button.disabled=true;try{const scope=$('scope').value.trim();const data=await api('/api/hunts',{method:'POST',body:JSON.stringify({target,scope,goals:$('goals').value.trim(),program:$('programSelect').value,settings:runSettings()})});runId=data.run_id;rememberRun(runId);ensureInteractionRun();$('log').innerHTML='';line('running','Started autonomous research on '+data.target);recordInteraction({category:'system',status:'running',title:'Research started',detail:data.target,time:Date.now()/1000});connect();showView('home');loadSessions(true);}catch(error){notify(error.message);line('failed',error.message);recordInteraction({category:'system',status:'failed',title:'Could not start research',detail:error.message,time:Date.now()/1000});}finally{button.disabled=false;}}
 function connect(){if(!runId)return;ensureInteractionRun();if(eventSource)eventSource.close();eventSource=new EventSource('/api/agent/'+runId+'/events?token='+encodeURIComponent(TOKEN));eventSource.onmessage=event=>renderEvent(JSON.parse(event.data));eventSource.addEventListener('end',()=>{eventSource.close();refresh();});if(poll)clearInterval(poll);poll=setInterval(refresh,2000);refresh();}
 function ensureInteractionRun(){if(interactionRun===runId)return;interactionRun=runId;interactionEvents=[];interactionSeeded=false;latestState=null;if(!runId)return;try{interactionEvents=JSON.parse(sessionStorage.getItem('rek-interactions-'+runId)||'[]');if(!Array.isArray(interactionEvents))interactionEvents=[];}catch{interactionEvents=[];}}
 function renderCurrentSession(){const panel=$('currentSession');if(!panel)return;const current=sessions.find(item=>item.run_id===runId);const target=latestState?.target||current?.target;if(!runId&&!target){panel.className='current-session muted';panel.textContent='No session open. Your previous runs will remain available here.';return;}const status=latestState?.status||current?.status||'restored';const done=latestState?.done??current?.done;const queued=current?.queued||0;panel.innerHTML=`<span class="state ${esc(status)}">${esc(status)}</span><div><b>${esc(target||runId)}</b><span class="meta">${esc(runId)}${done?' · evidence restored':''}${queued?` · ${queued} queued`:''}</span></div>`;}
 function sessionTime(value){if(!value)return'';try{return new Date(value*1000).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}catch{return'';}}
 let sessionRequest = 0;
 function renderSessions() {
+  $('sessionTotal').textContent=sessions.length;
   const list = $('sessionList');
-  list.innerHTML = sessions.map(item => {
-    const id = esc(item.run_id), target = esc(item.target);
-    const blocked = item.delete_blocked ?? 'Restart the REK console to enable session deletion.';
-    const stat = (value, label) => `<span class="session-stat"><b>${esc(value || 0)}</b><small>${label}</small></span>`;
-    return `<div class="session-entry${item.run_id === runId ? ' selected' : ''}">
-      <button type="button" class="session-row" data-open-session="${id}">
-        <span class="state ${esc(item.status)}">${esc(item.status)}</span>
-        <span class="session-main"><b>${target}</b><span class="meta">${id} · ${esc(sessionTime(item.updated))}</span></span>
-        ${stat(item.tasks?.completed, 'completed')}${stat(item.queued, 'queued')}
-        ${stat(item.tasks?.failed, 'failed')}${stat(item.exchanges, 'requests')}
-      </button>
-      <button type="button" class="session-delete" data-delete-session="${id}"
-        aria-label="Delete session for ${target}, ${id}" title="${esc(blocked || 'Delete session')}"${blocked ? ' disabled' : ''}>
-        <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span>
-      </button>
-    </div>`;
-  }).join('') || '<span class="muted">No saved sessions yet. Completed runs will stay here after a console restart.</span>';
+  list.innerHTML = sessions.length ? `<div class="catalog-scroll"><table class="catalog-table"><caption class="sr-only">All saved research runs</caption><thead><tr><th>Target / run</th><th>Status</th><th>Updated</th><th>Completed</th><th>Queued</th><th>Failed</th><th>Requests</th><th>Actions</th></tr></thead><tbody>${sessions.map(item=>{
+    const id=esc(item.run_id),target=esc(item.target);
+    const blocked=item.delete_blocked??'Restart the REK console to enable session deletion.';
+    return `<tr class="${item.run_id===runId?'selected':''}"><td><button class="text-button" data-open-session="${id}" aria-label="Open saved run ${id} for ${target}">${target}</button><span class="meta">${id}</span></td><td><span class="state ${esc(item.status)}">${esc(item.status)}</span></td><td>${esc(sessionTime(item.updated))}</td><td>${esc(item.tasks?.completed||0)}</td><td>${esc(item.queued||0)}</td><td>${esc(item.tasks?.failed||0)}</td><td>${esc(item.exchanges||0)}</td><td><button class="session-delete" data-delete-session="${id}" aria-label="Delete session for ${target}, ${id}" title="${esc(blocked||'Delete session')}"${blocked?' disabled':''}><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></td></tr>`;
+  }).join('')}</tbody></table></div>` : '<p class="muted">No saved sessions yet. Completed runs will stay here after a console restart.</p>';
   renderCurrentSession();
   if($('agentPane-graph')?.classList.contains('active'))populateAgentScope();
 }
@@ -48,6 +55,7 @@ async function loadSessions(force = false) {
     if (request !== sessionRequest) return;
     sessions = data.items || [];
     renderSessions();
+    return sessions;
   } catch (error) {
     if (request === sessionRequest) $('sessionList').textContent = 'Could not load saved sessions: ' + error.message;
   }
@@ -75,7 +83,7 @@ $('confirmDelete').onclick = async () => {
   try {
     await api('/api/sessions/' + encodeURIComponent(id), {method: 'DELETE'});
     sessionStorage.removeItem('rek-interactions-' + id);
-    if (sessionStorage.getItem('rek-run') === id) sessionStorage.removeItem('rek-run');
+    if (savedRunId() === id) rememberRun('');
     if (runId === id) {
       // Reset all console views, including cached reports and evidence.
       eventSource?.close();
@@ -98,14 +106,28 @@ $('confirmDelete').onclick = async () => {
     $('confirmDelete').disabled = $('cancelDelete').disabled = false;
   }
 };
-async function loadPrograms(force=false){if(!force&&programs.length)return;try{const data=await api('/api/programs');programs=data.items||[];const select=$('programSelect');if(select){const current=select.value;select.innerHTML='<option value="">Custom target…</option>'+programs.map(item=>`<option value="${esc(item.id)}">${esc(item.name)} · ${item.scope_count} scope entries</option>`).join('');select.value=current;}const list=$('programList');if(list)list.innerHTML=programs.map(item=>`<button class="program-card" onclick="chooseProgram('${esc(item.id)}')"><span class="program-card-title"><b>${esc(item.name)}</b><span class="meta">${item.scope_count} scope entries · ${esc(item.execution)}</span></span><span class="program-card-target">${esc(item.target)}</span><span class="program-card-action">Select program →</span></button>`).join('')||'<span class="muted">No saved program profiles. Add a *-profile.json file under the configured targets directory.</span>';}catch(error){const list=$('programList');if(list)list.textContent='Could not load programs: '+error.message;}}
-async function chooseProgram(id){try{const detail=await api('/api/programs/'+id);$('programSelect').value=id;$('target').value=detail.target;$('scope').value=(detail.in_scope||[]).join('\n');$('programSummary').textContent=`${detail.in_scope.length} scope entries · ${detail.execution} · saved program scope is enforced`;if($('setExecution')){$('setExecution').value=detail.execution;$('setExecution').disabled=true;}showView('setup');}catch(error){notify(error.message);}}
+async function loadPrograms(force=false){
+  if(!force&&programs.length)return;
+  try{
+    const data=await api('/api/programs');programs=data.items||[];$('programTotal').textContent=programs.length;
+    const select=$('programSelect'),current=select.value;
+    select.innerHTML='<option value="">Custom target…</option>'+programs.map(item=>`<option value="${esc(item.id)}">${esc(item.name)} · ${item.scope_count} scope entries</option>`).join('');select.value=current;
+    $('programList').innerHTML=programs.length?`<div class="catalog-scroll"><table class="catalog-table"><caption class="sr-only">All saved program profiles</caption><thead><tr><th>Program</th><th>Target</th><th>Scope entries</th><th>Execution profile</th><th>Settings</th></tr></thead><tbody>${programs.map(item=>`<tr><td><b>${esc(item.name)}</b></td><td class="code">${esc(item.target)}</td><td>${esc(item.scope_count)}</td><td>${esc(item.execution)}</td><td><button data-program="${esc(item.id)}" aria-label="Configure ${esc(item.name)}">Configure</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">No saved program profiles. Historical runs are available in Research sessions.</p>';
+  }catch(error){$('programList').textContent='Could not load programs: '+error.message;}
+}
+$('programList').addEventListener('click',event=>{const button=event.target.closest('[data-program]');if(button)chooseProgram(button.dataset.program);});
+async function chooseProgram(id){try{await loadSettings();const detail=await api('/api/programs/'+id);$('programSelect').value=id;$('target').value=detail.target;$('scope').value=(detail.in_scope||[]).join('\n');$('programSummary').textContent=`${detail.in_scope.length} scope entries · ${detail.execution} · saved program scope is enforced`;if($('setExecution')){$('setExecution').value=detail.execution;$('setExecution').disabled=true;}showView('setup');}catch(error){notify(error.message);}}
 async function selectProgram(){const id=$('programSelect').value;if(!id){$('programSummary').textContent='Custom target. Enter only assets you are authorized to test.';if($('setExecution'))$('setExecution').disabled=false;return;}await chooseProgram(id);}
-let settingsLoaded=false;
-async function loadSettings(){if(settingsLoaded)return;try{const data=await api('/api/settings');const select=$('setExecution');if(select){select.innerHTML=(data.executions||[]).map(name=>`<option value="${esc(name)}">${esc(name.replaceAll('_',' '))}</option>`).join('');select.value=data.execution;}const set=(id,value)=>{if($(id))$(id).value=value;};set('setWorkers',data.workers);set('setPages',data.max_pages);set('setDepth',data.max_depth);set('setIntents',data.max_intents);set('setHosts',data.max_hosts);set('setRounds',data.research_rounds);set('setTaskTokens',data.task_tokens);set('setTotalTokens',data.max_total_tokens);if($('setAdaptive'))$('setAdaptive').checked=!!data.adaptive;settingsLoaded=true;}catch(error){$('modelStatus').textContent=error.message;}}
+let settingsLoaded=false, settingsPending=null;
+function loadSettings(){
+  if(settingsLoaded)return Promise.resolve();
+  if(!settingsPending)settingsPending=fetchSettings().finally(()=>{settingsPending=null;});
+  return settingsPending;
+}
+async function fetchSettings(){if(settingsLoaded)return;try{const data=await api('/api/settings');const select=$('setExecution');if(select){select.innerHTML=(data.executions||[]).map(name=>`<option value="${esc(name)}">${esc(name.replaceAll('_',' '))}</option>`).join('');select.value=data.execution;}const set=(id,value)=>{if($(id))$(id).value=value;};set('setWorkers',data.workers);set('setPages',data.max_pages);set('setDepth',data.max_depth);set('setIntents',data.max_intents);set('setHosts',data.max_hosts);set('setRounds',data.research_rounds);set('setTaskTokens',data.task_tokens);set('setTotalTokens',data.max_total_tokens);if($('setAdaptive'))$('setAdaptive').checked=!!data.adaptive;settingsLoaded=true;}catch(error){$('modelStatus').textContent=error.message;}}
 function runSettings(){const number=id=>{const value=$(id)?.value;return value===''||value==null?undefined:Number(value);};const settings={execution:$('setExecution')?.value||undefined,workers:number('setWorkers'),max_pages:number('setPages'),max_depth:number('setDepth'),max_intents:number('setIntents'),max_hosts:number('setHosts'),research_rounds:number('setRounds'),task_tokens:number('setTaskTokens'),max_total_tokens:number('setTotalTokens'),adaptive:$('setAdaptive')?$('setAdaptive').checked:undefined};Object.keys(settings).forEach(key=>settings[key]===undefined&&delete settings[key]);return settings;}
 let sessionOpenRequest = 0;
-async function openSession(id) {
+async function openSession(id, {keepView=false} = {}) {
   const request = ++sessionOpenRequest;
   const previous = runId;
   if (!id || (id === runId && latestState)) return;
@@ -115,7 +137,7 @@ async function openSession(id) {
     if (request !== sessionOpenRequest || runId !== previous) return;
     eventSource?.close();
     runId = data.run_id;
-    sessionStorage.setItem('rek-run', runId);
+    rememberRun(runId);
     selectedTask = selectedFinding = selectedExchange = null;
     currentTasks = {};
     currentFindings = {};
@@ -124,7 +146,7 @@ async function openSession(id) {
     latestState = null;
     notify('');
     connect();
-    showView('home');
+    if(!keepView)showView('home');
     await loadSessions(true);
   } catch (error) {
     if (request === sessionOpenRequest) notify(error.message);
@@ -265,11 +287,35 @@ function onProviderChange(){const hint=PROVIDER_HINTS[$('modelProfile').value]||
 async function configureModel(){const button=$('modelButton');button.disabled=true;try{const data=await api('/api/models',{method:'POST',body:JSON.stringify({profile:$('modelProfile').value,model:$('modelName').value.trim(),base_url:$('modelBase').value.trim(),api_key:$('apiKey').value})});$('apiKey').value='';$('modelStatus').textContent=data.active.map(model=>model.model+' · '+model.provider).join(' → ')+' · key memory only';line('completed','Decision model configured for subsequent agents.');}catch(error){$('modelStatus').textContent=error.message;line('failed',error.message);}finally{button.disabled=false;}}
 async function loadSkills(){try{const skills=await api('/api/skills');$('skills').innerHTML=skills.map(skill=>`<div><b>${esc(skill.name)}</b><br><span class="muted">${esc(skill.phase)}</span></div>`).join('');}catch(error){$('skills').textContent=error.message;}}
 function toggleSessions(force){const body=$('sessionsBody'),btn=$('sessionsToggle');if(!body||!btn)return;const show=typeof force==='boolean'?force:body.hidden;body.hidden=!show;btn.setAttribute('aria-expanded',String(show));btn.textContent=show?'Hide saved sessions':'Show saved sessions';try{localStorage.setItem('rek-sessions-open',show?'1':'0');}catch{}if(show)loadSessions(true);}
-function showAgentPane(pane){const panes={graph:$('agentPane-graph'),details:$('agentPane-details')};if(!panes[pane])return;Object.entries(panes).forEach(([key,el])=>{if(el)el.classList.toggle('active',key===pane);});const navs={graph:$('agentsNavGraph'),details:$('agentsNavDetails')};Object.entries(navs).forEach(([key,el])=>{if(!el)return;const on=key===pane;el.classList.toggle('active',on);if(on)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});try{localStorage.setItem('rek-agent-pane',pane);}catch{}if(pane==='graph'){populateAgentScope();AgentsGraph.render(latestState);}}
+function showProgramPane(pane){
+  const panes={targets:$('programPane-targets'),sessions:$('programPane-sessions'),settings:$('view-setup')};
+  if(!panes[pane])return;
+  const navs={targets:$('programsNavTargets'),sessions:$('programsNavSessions'),settings:$('programsNavSettings')};
+  for(const [key,el] of Object.entries(panes)){
+    const active=key===pane;el.hidden=!active;el.classList.toggle('active',active);
+    navs[key].classList.toggle('active',active);
+    if(active)navs[key].setAttribute('aria-current','page');else navs[key].removeAttribute('aria-current');
+  }
+  try{localStorage.setItem('rek-program-pane',pane);}catch{}
+  if(pane==='targets')loadPrograms();
+  if(pane==='sessions'){toggleSessions(true);renderCurrentSession();}
+  if(pane==='settings'){loadModels();loadSettings();}
+}
+function showAgentPane(pane){if(pane!=='graph')AgentsGraph.collapse();const panes={graph:$('agentPane-graph'),details:$('agentPane-details')};if(!panes[pane])return;Object.entries(panes).forEach(([key,el])=>{if(el)el.classList.toggle('active',key===pane);});const navs={graph:$('agentsNavGraph'),details:$('agentsNavDetails')};Object.entries(navs).forEach(([key,el])=>{if(!el)return;const on=key===pane;el.classList.toggle('active',on);if(on)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});try{localStorage.setItem('rek-agent-pane',pane);}catch{}if(pane==='graph'){populateAgentScope();AgentsGraph.render(latestState);}}
 function populateAgentScope(){const sel=$('agentScope');if(!sel)return;const cur=sel.value;const opts=['<option value="active">Active run'+(latestState?.target?' · '+esc(latestState.target):(runId?' · '+esc(runId):''))+'</option>'];for(const s of sessions){if(s.run_id===runId)continue;opts.push(`<option value="${esc(s.run_id)}">${esc(s.target||s.run_id)} · ${esc(sessionTime(s.updated))}</option>`);}sel.innerHTML=opts.join('');sel.value=(cur&&[...sel.options].some(o=>o.value===cur))?cur:'active';}
 async function onAgentScope(){const sel=$('agentScope');const v=sel.value;if(v==='active'){AgentsGraph.render(latestState);return;}sel.disabled=true;AgentsGraph.reset();try{await openSession(v);}finally{sel.disabled=false;}showView('overview');showAgentPane('graph');}
 document.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('.clickable[tabindex]')){event.preventDefault();event.target.click();}});
 applyTheme(document.documentElement.dataset.theme);Flow.start();Resources.start();Flow.render(null);
-try{if(localStorage.getItem('rek-sessions-open')==='1')toggleSessions(true);}catch{}
-try{const savedPane=localStorage.getItem('rek-agent-pane');if(savedPane==='graph')showAgentPane('graph');}catch{}
-loadModels();loadSkills();loadPrograms(true);loadSessions(true);if(runId)connect();
+$('sessionsBody').hidden=false;
+try{showProgramPane(localStorage.getItem('rek-program-pane')||'targets');}catch{showProgramPane('targets');}
+try{showAgentPane(localStorage.getItem('rek-agent-pane')==='details'?'details':'graph');}catch{showAgentPane('graph');}
+async function initializeConsole(){
+  loadModels();loadSkills();loadPrograms(true);loadSettings();
+  const remembered=runId;
+  const items=await loadSessions(true);
+  if(!items||runId!==remembered||sessionOpenRequest)return;
+  const id=items.some(item=>item.run_id===remembered)?remembered:items[0]?.run_id;
+  if(id)await openSession(id,{keepView:true});
+  else {runId='';rememberRun('');renderCurrentSession();}
+}
+initializeConsole();
