@@ -54,8 +54,8 @@
 </header>
 
 <nav class="tabs" aria-label="Mission control">
-  <button class="tab active" aria-current="page" data-view="home" onclick="showView('home')">Overview</button>
-  <button class="tab" data-view="programs" onclick="showView('programs')">Programs</button>
+  <button class="tab" data-view="home" onclick="showView('home')">Overview</button>
+  <button class="tab active" aria-current="page" data-view="programs" onclick="showView('programs')">Programs</button>
   <button class="tab" data-view="resources" onclick="showView('resources')">Resource graph</button>
   <button class="tab" data-view="findings" onclick="showView('findings')">Findings <b id="findingCount" class="nav-count">0</b></button>
   <button class="tab" data-view="overview" onclick="showView('overview')">Agents</button>
@@ -68,28 +68,7 @@
 <div id="notice" class="notice" role="alert" hidden></div>
 
 <main>
-  <section id="view-home" class="view active">
-    <section class="panel sessions-panel">
-      <div class="section-head"><h2><svg class="icon"><use href="#i-database"/></svg>Research sessions</h2><div class="head-actions"><button class="text-button" onclick="loadSessions(true)">Refresh sessions</button><button id="sessionsToggle" class="text-button" aria-expanded="false" onclick="toggleSessions()">Show saved sessions</button></div></div>
-      <div id="sessionsBody" hidden>
-        <div id="currentSession" class="current-session muted">No session open. Your previous runs will remain available here.</div>
-        <div id="sessionList" class="session-list muted">Loading saved sessions…</div>
-        <p id="sessionFeedback" role="status" hidden></p>
-      </div>
-      <dialog id="deleteSessionDialog" aria-labelledby="deleteTitle" aria-describedby="deleteTarget deleteDetails deleteWarning">
-        <h2 id="deleteTitle">Delete this session?</h2>
-        <div class="delete-summary">
-          <b id="deleteTarget"></b>
-          <div id="deleteDetails" class="meta"></div>
-        </div>
-        <p id="deleteWarning">This permanently deletes the session and all its local evidence, including traffic, findings and reports. This cannot be undone.</p>
-        <p id="deleteError" role="alert" hidden></p>
-        <div class="head-actions">
-          <button id="cancelDelete" type="button" autofocus>Cancel</button>
-          <button id="confirmDelete" type="button">Delete session</button>
-        </div>
-      </dialog>
-    </section>
+  <section id="view-home" class="view">
     <div id="homeEmpty" class="panel empty-state">
       <svg class="icon"><use href="#i-flow"/></svg>
       <h2>No research run yet</h2>
@@ -122,35 +101,43 @@
     </div>
   </section>
 
-  <section id="view-programs" class="view">
-    <section class="panel">
-      <div class="section-head"><h2><svg class="icon"><use href="#i-target"/></svg>Target programs</h2><div class="head-actions"><button class="text-button" onclick="loadPrograms(true)">Refresh programs</button><button class="primary" onclick="showView('setup')"><svg class="icon"><use href="#i-plus"/></svg><span>New research</span></button></div></div>
-      <p class="muted">Saved engagement profiles. Selecting one fills the New research form with its target and scope; it never starts testing on its own.</p>
-      <div id="programList" class="program-list muted">Loading program profiles…</div>
+  <section id="view-programs" class="view active">
+    <div class="programs-layout">
+      <nav class="agents-nav programs-nav" aria-label="Programs sections">
+        <button id="programsNavTargets" class="agents-nav-item active" aria-current="page" aria-controls="programPane-targets" onclick="showProgramPane('targets')"><svg class="icon"><use href="#i-target"/></svg><span>Target programs</span><b id="programTotal" class="nav-count">0</b></button>
+        <button id="programsNavSessions" class="agents-nav-item" aria-controls="programPane-sessions" onclick="showProgramPane('sessions')"><svg class="icon"><use href="#i-database"/></svg><span>Research sessions</span><b id="sessionTotal" class="nav-count">0</b></button>
+        <button id="programsNavSettings" class="agents-nav-item" aria-controls="view-setup" onclick="showProgramPane('settings')"><svg class="icon"><use href="#i-sliders"/></svg><span>Research settings</span></button>
+      </nav>
+      <div class="programs-content">
+    <section id="programPane-targets" class="panel program-pane active">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-target"/></svg>Target programs</h2><div class="head-actions"><button class="text-button" onclick="loadPrograms(true)">Refresh programs</button><button class="primary" onclick="showView('setup')"><svg class="icon"><use href="#i-plus"/></svg><span>Research settings</span></button></div></div>
+      <p class="muted">Saved engagement profiles. Selecting one fills the Research settings section with its target and scope; it never starts testing on its own.</p>
+      <div id="programList" class="program-list">Loading program profiles…</div>
     </section>
-  </section>
-
-  <section id="view-resources" class="view">
-    <section class="panel">
-      <div class="section-head"><h2><svg class="icon"><use href="#i-map"/></svg>Resource graph</h2><div id="resourceScope" class="head-actions"></div></div>
-      <div id="resourceMap" class="flow-map">
-        <svg id="resourceWires" class="wires" aria-hidden="true"></svg>
-        <div class="flow-side">
-          <div id="resourceTarget" class="flow-goals"></div>
-          <div id="resourceHosts" class="flow-roles" role="group" aria-label="Hosts"><p class="muted">Open or start a research session to see its resources.</p></div>
-        </div>
-        <div id="resourceNodes" class="flow-tasks"></div>
+      <section id="programPane-sessions" class="panel sessions-panel program-pane" hidden>
+      <div class="section-head"><h2><svg class="icon"><use href="#i-database"/></svg>Research sessions</h2><div class="head-actions"><button class="text-button" onclick="loadSessions(true)">Refresh sessions</button><button id="sessionsToggle" class="text-button" aria-expanded="true" onclick="toggleSessions()">Hide saved sessions</button></div></div>
+      <div id="sessionsBody">
+        <div id="currentSession" class="current-session muted">No session open. Your previous runs will remain available here.</div>
+        <div id="sessionList" class="session-list muted">Loading saved sessions…</div>
+        <p id="sessionFeedback" role="status" hidden></p>
       </div>
+      <dialog id="deleteSessionDialog" aria-labelledby="deleteTitle" aria-describedby="deleteTarget deleteDetails deleteWarning">
+        <h2 id="deleteTitle">Delete this session?</h2>
+        <div class="delete-summary">
+          <b id="deleteTarget"></b>
+          <div id="deleteDetails" class="meta"></div>
+        </div>
+        <p id="deleteWarning">This permanently deletes the session and all its local evidence, including traffic, findings and reports. This cannot be undone.</p>
+        <p id="deleteError" role="alert" hidden></p>
+        <div class="head-actions">
+          <button id="cancelDelete" type="button" autofocus>Cancel</button>
+          <button id="confirmDelete" type="button">Delete session</button>
+        </div>
+      </dialog>
     </section>
-    <section class="panel">
-      <div class="section-head"><h2 id="resourceTitle">Details</h2><span id="resourceCount" class="meta"></span></div>
-      <div id="resourceItems" class="scroll tall"></div>
-    </section>
-  </section>
-
-  <section id="view-setup" class="view">
+  <section id="view-setup" class="program-settings program-pane" hidden>
     <section class="panel setup-panel">
-      <div class="section-head"><h2><svg class="icon"><use href="#i-sliders"/></svg>New research</h2><span id="modelStatus" class="meta">Detecting model…</span></div>
+      <div class="section-head"><h2><svg class="icon"><use href="#i-sliders"/></svg>Research settings</h2><span id="modelStatus" class="meta">Detecting model…</span></div>
       <fieldset>
         <legend>Target program</legend>
         <p class="muted">Choose a saved program or use a custom target. Selection only fills the form; it does not start testing.</p>
@@ -199,25 +186,61 @@
     </section>
   </section>
 
+      </div>
+    </div>
+  </section>
+
+  <section id="view-resources" class="view">
+    <section class="panel">
+      <div class="section-head"><h2><svg class="icon"><use href="#i-map"/></svg>Resource graph</h2><div id="resourceScope" class="head-actions"></div></div>
+      <div id="resourceMap" class="flow-map">
+        <svg id="resourceWires" class="wires" aria-hidden="true"></svg>
+        <div class="flow-side">
+          <div id="resourceTarget" class="flow-goals"></div>
+          <div id="resourceHosts" class="flow-roles" role="group" aria-label="Hosts"><p class="muted">Open or start a research session to see its resources.</p></div>
+        </div>
+        <div id="resourceNodes" class="flow-tasks"></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="section-head"><h2 id="resourceTitle">Details</h2><span id="resourceCount" class="meta"></span></div>
+      <div id="resourceItems" class="scroll tall"></div>
+    </section>
+  </section>
+
   <section id="view-overview" class="view">
     <div class="agents-layout">
       <nav class="agents-nav" aria-label="Agents sections">
-        <button id="agentsNavGraph" class="agents-nav-item" onclick="showAgentPane('graph')"><svg class="icon"><use href="#i-flow"/></svg><span>Graph</span></button>
-        <button id="agentsNavDetails" class="agents-nav-item active" aria-current="page" onclick="showAgentPane('details')"><svg class="icon"><use href="#i-agent"/></svg><span>Agent details</span></button>
+        <button id="agentsNavGraph" class="agents-nav-item active" aria-current="page" onclick="showAgentPane('graph')"><svg class="icon"><use href="#i-flow"/></svg><span>Graph</span></button>
+        <button id="agentsNavDetails" class="agents-nav-item" onclick="showAgentPane('details')"><svg class="icon"><use href="#i-agent"/></svg><span>Agent details</span></button>
       </nav>
       <div class="agents-content">
-        <div id="agentPane-graph" class="agent-pane">
+        <div id="agentPane-graph" class="agent-pane active">
           <section class="panel">
-            <div class="section-head"><h2><svg class="icon"><use href="#i-flow"/></svg>Agent network</h2><div class="head-actions"><label class="net-scope">Program <select id="agentScope" onchange="onAgentScope()"><option value="active">Active run</option></select></label><span id="agentGraphMeta" class="meta">No run selected</span></div></div>
-            <p class="muted arch-intro">Every circle is a delegated agent task in this run, colored by its role and sized by real activity (turns, facts, experiments, findings). Role bars are the owners; green links are messages to and from the owning role; the grey mesh is the shared message board — agents linked when they worked the same asset or host, ran under the same worker, or built on one another's facts. Pick another program above, or click a role to isolate it.</p>
+            <div class="section-head"><h2><svg class="icon"><use href="#i-flow"/></svg>Agent network</h2><div class="head-actions"><label class="net-scope">Saved run <select aria-label="Saved run" id="agentScope" onchange="onAgentScope()"><option value="active">Active run</option></select></label><span id="agentGraphMeta" class="meta">No run selected</span></div></div>
+            <p class="muted arch-intro">Explore every recorded task in a circular map. Select a role to explore its group, or zoom in to inspect individual tasks.</p>
+            <div class="graph-toolbar" aria-label="Graph controls">
+              <div class="graph-zoom-controls">
+                <button type="button" id="graphZoomOut" aria-label="Zoom out">−</button>
+                <output id="graphZoom" aria-label="Graph zoom">100%</output>
+                <button type="button" id="graphZoomIn" aria-label="Zoom in">+</button>
+              </div>
+              <button type="button" id="graphFit">Fit graph</button>
+              <button type="button" id="graphFocus" disabled>Focus task</button>
+              <label class="check"><input type="checkbox" id="graphLabels"> More labels</label>
+              <button type="button" id="graphExpand" aria-pressed="false">Expand graph</button>
+              <span class="muted">Drag to pan · Scroll or pinch to zoom · Double-click a task to focus</span>
+            </div>
             <div id="agentNet" class="agent-net">
-              <svg id="agentNetSvg" class="agent-net-svg" role="img" aria-label="Live agent network diagram"></svg>
+              <div class="graph-map-heading" aria-hidden="true"><span>Circular map</span><strong id="graphLevel">Overview</strong></div>
+              <svg id="agentNetSvg" class="agent-net-svg" tabindex="0" role="group" aria-label="Agent task graph. Use arrow keys to pan, plus and minus to zoom, and zero to fit."></svg>
               <div id="agentNetEmpty" class="agent-net-empty muted">Start or open a research run to see the live agent network.</div>
             </div>
+            <div id="graphSelection" class="graph-selection" role="status">Select a task to see its details.</div>
             <div id="agentNetLegend" class="agent-net-legend"></div>
           </section>
         </div>
-        <div id="agentPane-details" class="agent-pane active">
+        <div id="agentPane-details" class="agent-pane">
           <div class="split">
             <section class="panel"><div class="section-head"><h2><svg class="icon"><use href="#i-agent"/></svg>Agent swarm</h2><span id="taskSummary" class="meta">No tasks</span></div>
               <div class="scroll tall"><table class="task-table"><thead><tr><th>Task</th><th>Agent</th><th>Objective</th><th>Result</th><th>Status</th></tr></thead><tbody id="tasks"></tbody></table></div></section>
